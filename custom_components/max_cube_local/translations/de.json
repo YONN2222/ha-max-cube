@@ -1,0 +1,65 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MAX! Cube",
+        "description": "Gib die IP Adresse deines MAX! Cube ein. Schließe vorher die MAX! App, der Cube spricht immer nur mit einem Client.",
+        "data": {
+          "host": "IP Adresse"
+        }
+      },
+      "reconfigure": {
+        "title": "MAX! Cube",
+        "data": {
+          "host": "IP Adresse"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Der Cube ist nicht erreichbar.",
+      "cube_busy": "Der Cube ist belegt. Schließe die MAX! App und versuche es erneut."
+    },
+    "abort": {
+      "already_configured": "Dieser Cube ist schon eingerichtet.",
+      "reconfigure_successful": "Die neue Adresse wurde gespeichert.",
+      "unique_id_mismatch": "Diese Adresse gehört zu einem anderen Cube."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MAX! Cube Optionen",
+        "data": {
+          "scan_interval": "Abfrageintervall (Sekunden)"
+        },
+        "data_description": {
+          "scan_interval": "Wie oft der Cube nach neuen Werten gefragt wird, mindestens 5 Sekunden."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "valve_position": {
+        "name": "Ventilöffnung"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "duty_cycle": {
+        "name": "Funk Auslastung"
+      },
+      "free_slots": {
+        "name": "Freie Befehlsplätze"
+      }
+    },
+    "binary_sensor": {
+      "link_problem": {
+        "name": "Verbindungsproblem"
+      },
+      "eco_mode": {
+        "name": "Eco Modus"
+      }
+    }
+  }
+}

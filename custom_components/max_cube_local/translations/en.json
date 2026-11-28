@@ -1,0 +1,65 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MAX! Cube",
+        "description": "Enter the IP address of your MAX! Cube. Close the MAX! app first, the Cube only talks to one client at a time.",
+        "data": {
+          "host": "IP address"
+        }
+      },
+      "reconfigure": {
+        "title": "MAX! Cube",
+        "data": {
+          "host": "IP address"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the Cube.",
+      "cube_busy": "The Cube is busy. Close the MAX! app and try again."
+    },
+    "abort": {
+      "already_configured": "This Cube is already set up.",
+      "reconfigure_successful": "The new address was saved.",
+      "unique_id_mismatch": "That address belongs to a different Cube."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MAX! Cube options",
+        "data": {
+          "scan_interval": "Update interval (seconds)"
+        },
+        "data_description": {
+          "scan_interval": "How often the Cube is asked for new values, at least 5 seconds."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "valve_position": {
+        "name": "Valve position"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "duty_cycle": {
+        "name": "Radio duty cycle"
+      },
+      "free_slots": {
+        "name": "Free command slots"
+      }
+    },
+    "binary_sensor": {
+      "link_problem": {
+        "name": "Link problem"
+      },
+      "eco_mode": {
+        "name": "Eco mode"
+      }
+    }
+  }
+}

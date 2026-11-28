@@ -1,0 +1,11 @@
+{
+  "domain": "max_cube_local",
+  "name": "MAX! Cube Local",
+  "codeowners": ["@YONN2222"],
+  "config_flow": true,
+  "documentation": "https://github.com/YONN2222/ha-max-cube",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/YONN2222/ha-max-cube/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

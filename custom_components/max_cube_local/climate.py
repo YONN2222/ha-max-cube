@@ -1,0 +1,124 @@
+from homeassistant.components.climate import (
+    PRESET_BOOST,
+    PRESET_COMFORT,
+    PRESET_ECO,
+    ClimateEntity,
+    ClimateEntityFeature,
+    HVACMode,
+)
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .client.models import DeviceType, Mode
+from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
+from .entity import MaxCubeEntity
+
+THERMOSTATS = (
+    DeviceType.HEATING_THERMOSTAT,
+    DeviceType.HEATING_THERMOSTAT_PLUS,
+    DeviceType.WALL_THERMOSTAT,
+)
+
+# The Cube reports these two setpoints for "off" and "on" instead of a temperature.
+OFF_TEMP = 4.5
+ON_TEMP = 30.5
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: MaxCubeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
+    async_add_entities(
+        MaxCubeClimate(coordinator, rf_address)
+        for rf_address, device in coordinator.data.devices.items()
+        if device.type in THERMOSTATS
+    )
+
+
+class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
+    _attr_name = None
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_target_temperature_step = 0.5
+    _attr_min_temp = 5.0
+    _attr_max_temp = 30.0
+    _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT, HVACMode.OFF]
+    _attr_preset_modes = [PRESET_ECO, PRESET_COMFORT, PRESET_BOOST]
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.PRESET_MODE
+        | ClimateEntityFeature.TURN_OFF
+        | ClimateEntityFeature.TURN_ON
+    )
+
+    def __init__(self, coordinator: MaxCubeCoordinator, rf_address: str) -> None:
+        super().__init__(coordinator, rf_address, "climate")
+
+    @property
+    def available(self) -> bool:
+        return super().available and not self.device.link_error
+
+    @property
+    def current_temperature(self) -> float | None:
+        return self.device.current_temp
+
+    @property
+    def target_temperature(self) -> float | None:
+        target = self.device.target_temp
+        if target is None:
+            return None
+        return min(max(target, self._attr_min_temp), self._attr_max_temp)
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        device = self.device
+        if device.mode is Mode.AUTO:
+            return HVACMode.AUTO
+        if device.target_temp == OFF_TEMP:
+            return HVACMode.OFF
+        return HVACMode.HEAT
+
+    @property
+    def preset_mode(self) -> str | None:
+        device = self.device
+        if device.mode is Mode.BOOST:
+            return PRESET_BOOST
+        if device.mode is not Mode.MANUAL:
+            return None
+        if device.target_temp == device.eco_temp:
+            return PRESET_ECO
+        if device.target_temp == device.comfort_temp:
+            return PRESET_COMFORT
+        return None
+
+    async def async_set_temperature(self, **kwargs) -> None:
+        await self._send(kwargs[ATTR_TEMPERATURE], Mode.MANUAL)
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        if hvac_mode is HVACMode.AUTO:
+            await self._send(0.0, Mode.AUTO)
+        elif hvac_mode is HVACMode.OFF:
+            await self._send(OFF_TEMP, Mode.MANUAL)
+        else:
+            target = self.device.target_temp
+            if target is None or target == OFF_TEMP:
+                target = self.device.comfort_temp or 20.0
+            await self._send(target, Mode.MANUAL)
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        if preset_mode == PRESET_BOOST:
+            await self._send(0.0, Mode.BOOST)
+            return
+        temp = self.device.eco_temp if preset_mode == PRESET_ECO else self.device.comfort_temp
+        if temp is None:
+            raise ServiceValidationError(f"The {preset_mode} temperature is not known yet")
+        await self._send(temp, Mode.MANUAL)
+
+    async def _send(self, temp: float, mode: Mode) -> None:
+        device = self.device
+        await self.coordinator.async_set_temperature(
+            device.rf_address, device.room_id or 0, temp, mode
+        )
