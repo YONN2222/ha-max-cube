@@ -28,10 +28,15 @@ This integration takes a different route: it connects, asks for the current stat
 
 - **Radiator thermostats, wall thermostats, window contacts and Eco buttons**: every device type the Cube knows.
 - **Real climate entities**: set the temperature, switch between auto, heat and off, use the eco, comfort and boost presets.
+- **Vacation mode**: hold a temperature until a date and time with the `max_cube_local.set_vacation` action. The thermostat then shows the `away` preset and the end as an attribute.
+- **Weekly programs**: the program of every thermostat is an attribute of its climate entity, and the `max_cube_local.set_week_program` action rewrites one or more days.
+- **Temperature settings**: comfort, eco, minimum and maximum temperature are number entities.
+- **Plug adapters**: the radiator plug adapter gets an on/off switch.
+- **Restart button**: reboots the Cube from Home Assistant.
 - **Extra sensors**: valve position, battery, link problems, and diagnostics for the Cube itself (firmware, radio duty cycle).
 - **Short connections only**: the MAX! app keeps working.
 - **Set up in the UI**: enter the IP address of your Cube, or let Home Assistant try to find it.
-- **Careful with your Cube**: version 1 only reads values and sets temperature and mode. It never touches rooms, pairing or weekly programs.
+- **Careful with your Cube**: it never touches rooms or pairing, and it never unpairs a device.
 - **Local only**: no cloud, no tracking, no data leaves your network.
 - **German and English** translations.
 
@@ -92,7 +97,10 @@ ha-max-cube/
 │   ├── config_flow.py       # setup, reconfigure and options
 │   ├── coordinator.py       # polling and sending commands
 │   ├── entity.py            # shared entity base classes
-│   ├── climate.py           # thermostats
+│   ├── climate.py           # thermostats, vacation and weekly program actions
+│   ├── number.py            # comfort, eco, minimum and maximum temperature
+│   ├── switch.py            # on/off switch for plug adapters
+│   ├── button.py            # restart button for the Cube
 │   ├── sensor.py            # valve position, temperature, Cube diagnostics
 │   ├── binary_sensor.py     # battery, link, window, Eco button
 │   └── diagnostics.py       # downloadable diagnostics with private values hidden
@@ -106,7 +114,8 @@ ha-max-cube/
 - Radiator thermostats only report their measured temperature when the valve moves, so that value can be a while old. That is how the hardware works, not something this integration can change. Wall thermostats report regularly.
 - The Cube is allowed to send only a limited number of radio commands per hour. If it refuses a command, Home Assistant shows an error instead of pretending it worked.
 - If the MAX! app happens to be connected at the exact moment of a poll, the thermostats are briefly unavailable and come back on the next poll.
-- Weekly programs, rooms and pairing stay in the MAX! app.
+- Rooms and pairing stay in the MAX! app.
+- A new weekly program or new temperature settings travel over radio, so a thermostat can take a few minutes to show them.
 
 ## About
 

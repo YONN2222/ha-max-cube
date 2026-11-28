@@ -1,6 +1,8 @@
+from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.max_cube_local.client.client import MaxCubeClient
 from custom_components.max_cube_local.client.models import Mode, SendResult
@@ -263,3 +265,121 @@ async def test_plug_adapter_has_no_current_temperature_and_heats_while_on(hass):
 
     assert state.attributes["current_temperature"] is None
     assert state.attributes["hvac_action"] == "heating"
+
+
+async def test_set_vacation_sends_the_end_in_local_time(hass, sender):
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    patcher = await setup_cube(hass)
+    await hass.services.async_call(
+        "max_cube_local",
+        "set_vacation",
+        {"entity_id": HEATER, "temperature": 17.0, "end": "2026-12-24 18:30:00"},
+        blocking=True,
+    )
+    patcher.stop()
+
+    args = sender.await_args.args
+    assert args[:4] == ("1A7E42", 1, 17.0, Mode.VACATION)
+    assert args[4].replace(tzinfo=None) == datetime(2026, 12, 24, 18, 30)
+
+
+async def test_vacation_is_shown_as_away_preset_with_its_end(hass):
+    def vacation(device):
+        device.mode = Mode.VACATION
+        device.target_temp = 17.0
+        device.vacation_until = datetime(2026, 12, 24, 18, 30)
+
+    patcher = await setup_cube(hass, vacation)
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.attributes["preset_mode"] == "away"
+    assert state.attributes["vacation_until"] == "2026-12-24T18:30:00"
+
+
+async def test_away_preset_needs_an_end_date(hass, sender):
+    patcher = await setup_cube(hass)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "climate",
+            "set_preset_mode",
+            {"entity_id": HEATER, "preset_mode": "away"},
+            blocking=True,
+        )
+    patcher.stop()
+
+    sender.assert_not_awaited()
+
+
+def with_program(device):
+    device.week_program = {
+        "saturday": [(360, 17.0), (1320, 21.0), (1440, 17.0)],
+        "monday": [(1440, 19.0)],
+    }
+
+
+async def test_week_program_is_exposed_as_an_attribute(hass):
+    patcher, _ = await _setup_cube(hass, lambda s: with_program(s.devices["1A7E42"]))
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.attributes["week_program"]["saturday"] == [
+        {"until": "06:00", "temperature": 17.0},
+        {"until": "22:00", "temperature": 21.0},
+        {"until": "24:00", "temperature": 17.0},
+    ]
+
+
+@pytest.fixture
+def program_sender():
+    mock = AsyncMock(return_value=SendResult(0, True, 49))
+    with patch.object(MaxCubeClient, "set_day_programs", mock):
+        yield mock
+
+
+PERIODS = [
+    {"until": "06:00", "temperature": 17.0},
+    {"until": "22:00", "temperature": 21.0},
+    {"until": "24:00", "temperature": 17.0},
+]
+
+
+async def test_set_week_program_sends_every_chosen_day(hass, program_sender):
+    patcher = await setup_cube(hass)
+    await hass.services.async_call(
+        "max_cube_local",
+        "set_week_program",
+        {"entity_id": HEATER, "days": ["monday", "friday"], "periods": PERIODS},
+        blocking=True,
+    )
+    patcher.stop()
+
+    expected = [(360, 17.0), (1320, 21.0), (1440, 17.0)]
+    program_sender.assert_awaited_once_with("1A7E42", 1, {"monday": expected, "friday": expected})
+
+
+@pytest.mark.parametrize(
+    "periods",
+    [
+        [{"until": "06:00", "temperature": 17.0}],
+        [
+            {"until": "12:00", "temperature": 17.0},
+            {"until": "06:00", "temperature": 19.0},
+            {"until": "24:00", "temperature": 17.0},
+        ],
+        [{"until": "24:00", "temperature": 40.0}],
+        [{"until": "06:07", "temperature": 17.0}, {"until": "24:00", "temperature": 19.0}],
+    ],
+)
+async def test_set_week_program_rejects_a_broken_day(hass, program_sender, periods):
+    patcher = await setup_cube(hass)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "max_cube_local",
+            "set_week_program",
+            {"entity_id": HEATER, "days": ["monday"], "periods": periods},
+            blocking=True,
+        )
+    patcher.stop()
+
+    program_sender.assert_not_awaited()

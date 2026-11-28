@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -65,10 +65,18 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
                 device.target_temp = expected
 
     async def async_set_temperature(
-        self, rf_address: str, room_id: int, temp: float, mode: Mode
+        self,
+        rf_address: str,
+        room_id: int,
+        temp: float,
+        mode: Mode,
+        until: datetime | None = None,
     ) -> None:
         try:
-            await self.client.set_temperature(rf_address, room_id, temp, mode)
+            if until is None:
+                await self.client.set_temperature(rf_address, room_id, temp, mode)
+            else:
+                await self.client.set_temperature(rf_address, room_id, temp, mode, until)
         except CommandRejectedError as err:
             raise HomeAssistantError(f"The Cube did not accept the command: {err}") from err
         except (CubeBusyError, CubeUnreachableError) as err:
@@ -90,6 +98,51 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
             device.target_temp = expected
             self.async_set_updated_data(self.data)
         self._start_follow_up()
+
+    async def async_set_temperatures(self, rf_address: str, **changes: float) -> None:
+        """Change comfort, eco, top or bottom temperature, the rest stays as it is."""
+        device = self.data.devices[rf_address]
+        values = {
+            "comfort": device.comfort_temp,
+            "eco": device.eco_temp,
+            "top": device.max_temp,
+            "bottom": device.min_temp,
+        }
+        values.update(changes)
+        await self._send(
+            self.client.set_temperatures(
+                rf_address,
+                values["comfort"],
+                values["eco"],
+                values["top"],
+                values["bottom"],
+                device.offset_raw,
+                device.window_open_temp_raw,
+                device.window_open_duration_raw,
+            )
+        )
+        device.comfort_temp = values["comfort"]
+        device.eco_temp = values["eco"]
+        device.max_temp = values["top"]
+        device.min_temp = values["bottom"]
+        self.async_set_updated_data(self.data)
+
+    async def async_set_day_programs(
+        self, rf_address: str, programs: dict[str, list[tuple[int, float]]]
+    ) -> None:
+        device = self.data.devices[rf_address]
+        await self._send(self.client.set_day_programs(rf_address, device.room_id or 0, programs))
+        if device.week_program is not None:
+            device.week_program.update(programs)
+        self.async_set_updated_data(self.data)
+
+    async def _send(self, call) -> None:
+        try:
+            await call
+        except CommandRejectedError as err:
+            raise HomeAssistantError(f"The Cube did not accept the command: {err}") from err
+        except (CubeBusyError, CubeUnreachableError) as err:
+            raise HomeAssistantError(f"Could not reach the Cube: {err}") from err
 
     def _start_follow_up(self) -> None:
         if self._follow_up is not None:

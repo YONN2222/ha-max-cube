@@ -65,6 +65,55 @@
       "restart": {
         "name": "Neustart"
       }
+    },
+    "switch": {
+      "power": {
+        "name": "Strom"
+      }
+    },
+    "number": {
+      "comfort_temperature": {
+        "name": "Komforttemperatur"
+      },
+      "eco_temperature": {
+        "name": "Absenktemperatur"
+      },
+      "max_temperature": {
+        "name": "Maximaltemperatur"
+      },
+      "min_temperature": {
+        "name": "Minimaltemperatur"
+      }
+    }
+  },
+  "services": {
+    "set_vacation": {
+      "name": "Urlaub setzen",
+      "description": "Hält eine Temperatur bis zum angegebenen Datum und zur Uhrzeit und wechselt dann zurück ins Wochenprogramm.",
+      "fields": {
+        "temperature": {
+          "name": "Temperatur",
+          "description": "Temperatur, die während des Urlaubs gehalten wird."
+        },
+        "end": {
+          "name": "Ende",
+          "description": "Datum und Uhrzeit, an denen der Urlaub endet. Das Thermostat rundet auf eine halbe Stunde ab."
+        }
+      }
+    },
+    "set_week_program": {
+      "name": "Wochenprogramm setzen",
+      "description": "Ersetzt das Wochenprogramm für einen oder mehrere Tage. Jeder Tag braucht Zeitabschnitte, die um 24:00 enden.",
+      "fields": {
+        "days": {
+          "name": "Tage",
+          "description": "Tage, die dieses Programm bekommen."
+        },
+        "periods": {
+          "name": "Zeitabschnitte",
+          "description": "Zeitabschnitte der Reihe nach, jeweils mit Endzeit (HH:MM, vielfaches von 5 Minuten) und der Temperatur bis dahin."
+        }
+      }
     }
   }
 }

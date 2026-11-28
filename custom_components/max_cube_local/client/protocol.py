@@ -1,5 +1,6 @@
 import base64
 import logging
+from datetime import datetime
 
 from .models import CubeInfo, Device, DeviceType, Mode, Room, SendResult, Snapshot
 
@@ -50,9 +51,92 @@ def parse_lines(lines: list[str]) -> Snapshot:
     return Snapshot(cube=cube, rooms=rooms, devices=devices)
 
 
-def build_set_temperature(rf_address: str, room_id: int, temp: float, mode: Mode) -> str:
+def encode_until(until: datetime) -> bytes:
+    """Two bytes of date (month split over both, day, year since 2000) and a half hour count."""
+    month_bits = f"{until.month:04b}"
+    date = int(month_bits[:3] + f"{until.day:05b}" + month_bits[3] + f"{until.year - 2000:07b}", 2)
+    return date.to_bytes(2, "big") + bytes([until.hour * 2 + until.minute // 30])
+
+
+def decode_until(data: bytes) -> datetime | None:
+    date = int.from_bytes(data[:2], "big")
+    month = (((date >> 13) & 0x07) << 1) | ((date >> 7) & 0x01)
+    day = (date >> 8) & 0x1F
+    try:
+        return datetime(2000 + (date & 0x7F), month, day, data[2] // 2, data[2] % 2 * 30)
+    except ValueError:
+        return None
+
+
+# The Cube stores the week starting on Saturday.
+CUBE_DAYS = ("saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday")
+SET_PROGRAM_HEADER = bytes.fromhex("000410000000")
+SET_TEMPERATURES_HEADER = bytes.fromhex("000011000000")
+SLOTS_PER_DAY = 13
+FIRST_HALF_SLOTS = 7
+END_OF_DAY = 1440
+
+
+def _parse_week_program(data: bytes, start: int) -> dict[str, list[tuple[int, float]]] | None:
+    if len(data) < start + 7 * SLOTS_PER_DAY * 2:
+        return None
+    program: dict[str, list[tuple[int, float]]] = {}
+    for day_index, day in enumerate(CUBE_DAYS):
+        periods: list[tuple[int, float]] = []
+        base = start + day_index * SLOTS_PER_DAY * 2
+        for slot in range(SLOTS_PER_DAY):
+            word = int.from_bytes(data[base + slot * 2 : base + slot * 2 + 2], "big")
+            end = (word & 0x1FF) * 5
+            if end == 0 and periods:
+                break
+            periods.append((end, (word >> 9) / 2))
+            if end >= END_OF_DAY:
+                break
+        program[day] = periods
+    return program
+
+
+def build_day_program(
+    rf_address: str, room_id: int, day: str, periods: list[tuple[int, float]]
+) -> list[str]:
+    """Two commands, because one carries at most seven of the thirteen slots of a day."""
+    slots = list(periods) + [periods[-1]] * (SLOTS_PER_DAY - len(periods))
+    day_code = CUBE_DAYS.index(day)
+    commands = []
+    for second_half in (False, True):
+        chosen = slots[FIRST_HALF_SLOTS:] if second_half else slots[:FIRST_HALF_SLOTS]
+        payload = SET_PROGRAM_HEADER + bytes.fromhex(rf_address)
+        payload += bytes([room_id, day_code + (16 if second_half else 0)])
+        for end, temp in chosen:
+            payload += ((int(temp * 2) << 9) | (end // 5)).to_bytes(2, "big")
+        commands.append("s:" + base64.b64encode(payload).decode())
+    return commands
+
+
+def build_set_temperatures(
+    rf_address: str,
+    comfort: float,
+    eco: float,
+    top: float,
+    bottom: float,
+    offset_raw: int,
+    window_open_temp_raw: int,
+    window_open_duration_raw: int,
+) -> str:
+    payload = SET_TEMPERATURES_HEADER + bytes.fromhex(rf_address) + bytes([0])
+    payload += bytes([int(comfort * 2), int(eco * 2), int(top * 2), int(bottom * 2)]) + bytes(
+        [offset_raw, window_open_temp_raw, window_open_duration_raw]
+    )
+    return "s:" + base64.b64encode(payload).decode()
+
+
+def build_set_temperature(
+    rf_address: str, room_id: int, temp: float, mode: Mode, until: datetime | None = None
+) -> str:
     payload = SET_TEMPERATURE_HEADER + bytes.fromhex(rf_address)
     payload += bytes([room_id, (mode << 6) | int(temp * 2)])
+    if until is not None:
+        payload += encode_until(until)
     return "s:" + base64.b64encode(payload).decode()
 
 
@@ -121,6 +205,13 @@ def _apply_config(devices: dict[str, Device], body: str) -> None:
     device.eco_temp = data[19] / 2
     device.max_temp = data[20] / 2
     device.min_temp = data[21] / 2
+    if len(data) >= 25:
+        device.offset_raw = data[22]
+        device.window_open_temp_raw = data[23]
+        device.window_open_duration_raw = data[24]
+    device.week_program = _parse_week_program(
+        data, 22 if device.type is DeviceType.WALL_THERMOSTAT else 29
+    )
     # The plug adapter reports itself as a radiator thermostat with this firmware byte.
     device.is_plug_adapter = device.type is not DeviceType.WALL_THERMOSTAT and data[7] == 170
 
@@ -157,7 +248,12 @@ def _apply_thermostat_live(device: Device, entry: bytes) -> None:
     if device.type is not DeviceType.WALL_THERMOSTAT:
         device.valve_position = entry[6]
 
-    if len(entry) >= 12:
+    device.vacation_until = None
+    if device.mode is Mode.VACATION:
+        raw = 0
+        if len(entry) >= 12:
+            device.vacation_until = decode_until(entry[9:12])
+    elif len(entry) >= 12:
         raw = ((entry[7] & 0x80) << 1) | entry[11]
     elif device.mode is not Mode.VACATION:
         raw = ((entry[8] & 0x01) << 8) | entry[9]

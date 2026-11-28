@@ -1,10 +1,13 @@
 import base64
+from datetime import datetime
 
 import pytest
 
 from custom_components.max_cube_local.client.models import DeviceType, Mode
 from custom_components.max_cube_local.client.protocol import (
+    build_day_program,
     build_set_temperature,
+    build_set_temperatures,
     parse_lines,
     parse_send_response,
 )
@@ -33,10 +36,14 @@ def meta_line(rooms, devices) -> str:
     return f"M:00,01,{b64(out)}"
 
 
-def config_line(rf, dev_type, room_id, comfort, eco, top, bottom, firmware=0x00) -> str:
+def config_line(
+    rf, dev_type, room_id, comfort, eco, top, bottom, firmware=0x00, program=b""
+) -> str:
     data = bytes([0, *bytes.fromhex(rf), dev_type, room_id, 0x10, firmware])
     data += b"KEQ0000000" + bytes([int(comfort * 2), int(eco * 2), int(top * 2), int(bottom * 2)])
     data += bytes([0x07, 0x1E, 0x03])
+    if program:
+        data += bytes([0x00, 0x00, 0xFF, 0x00]) + program
     return f"C:{rf},{b64(data)}"
 
 
@@ -59,11 +66,11 @@ DEVICES = [
 ]
 
 
-def snapshot(*extra_l: bytes, top=30.0, bottom=5.0, firmware=0x00):
+def snapshot(*extra_l: bytes, top=30.0, bottom=5.0, firmware=0x00, program=b""):
     lines = [
         H_LINE,
         meta_line(ROOMS, DEVICES),
-        config_line("1A7E42", 1, 1, 21.0, 17.0, top, bottom, firmware),
+        config_line("1A7E42", 1, 1, 21.0, 17.0, top, bottom, firmware, program),
         REAL_L,
     ]
     if extra_l:
@@ -111,6 +118,22 @@ def test_config_gives_the_allowed_temperature_range():
 def test_firmware_170_marks_a_plug_adapter():
     assert snapshot(firmware=170).devices["1A7E42"].is_plug_adapter
     assert not snapshot(firmware=0x1E).devices["1A7E42"].is_plug_adapter
+
+
+def test_vacation_command_carries_the_end_date_and_time():
+    until = datetime(2026, 12, 24, 18, 30)
+    line = build_set_temperature("1A7EA8", 12, 17.0, Mode.VACATION, until)
+    payload = base64.b64decode(line.removeprefix("s:"))
+    assert payload[-3:] == bytes([0xD8, 0x1A, 0x25])
+    assert payload[-5] == 12 and payload[-4] == (2 << 6) | 34
+
+
+def test_vacation_end_is_read_back_from_the_live_data():
+    entry = l_entry("1A7E42", 0x12, 0x02, valve=0, target=34, tail=b"\x00\xd8\x1a\x25")
+    device = snapshot(entry).devices["1A7E42"]
+    assert device.mode is Mode.VACATION
+    assert device.vacation_until == datetime(2026, 12, 24, 18, 30)
+    assert device.current_temp is None
 
 
 def test_real_l_message_values():
@@ -168,3 +191,61 @@ def test_meta_message_split_into_chunks_is_reassembled():
 
     assert set(snap.devices) == {"1A7E42", "1A7EA8", "1A9999", "1AAAAA"}
     assert snap.rooms[2].name == "Bad"
+
+
+def word(temp: float, end_minutes: int) -> bytes:
+    return ((int(temp * 2) << 9) | (end_minutes // 5)).to_bytes(2, "big")
+
+
+def day_bytes(*periods: tuple[float, int]) -> bytes:
+    """One day of the weekly program: 13 slots, unused ones repeat the last period."""
+    words = [word(temp, end) for temp, end in periods]
+    words += [words[-1]] * (13 - len(words))
+    return b"".join(words)
+
+
+def test_week_program_is_read_from_the_config(snapshot_factory=None):
+    saturday = day_bytes((17.0, 360), (21.0, 1320), (17.0, 1440))
+    plain = day_bytes((19.0, 1440))
+    device = snapshot(program=saturday + plain * 6).devices["1A7E42"]
+
+    assert device.week_program["saturday"] == [(360, 17.0), (1320, 21.0), (1440, 17.0)]
+    assert device.week_program["monday"] == [(1440, 19.0)]
+    assert list(device.week_program) == [
+        "saturday",
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+    ]
+
+
+def test_week_program_is_missing_without_program_bytes():
+    assert snapshot().devices["1A7E42"].week_program is None
+
+
+def test_set_temperatures_command_keeps_the_untouched_settings():
+    line = build_set_temperatures("1A7E42", 21.0, 17.0, 30.0, 5.0, 0x07, 0x1E, 0x03)
+    payload = base64.b64decode(line.removeprefix("s:"))
+    assert payload == bytes.fromhex("000011000000 1a7e42 00 2a 22 3c 0a 07 1e 03".replace(" ", ""))
+
+
+def test_device_remembers_the_settings_it_does_not_edit():
+    device = snapshot().devices["1A7E42"]
+    assert (device.offset_raw, device.window_open_temp_raw, device.window_open_duration_raw) == (
+        0x07,
+        0x1E,
+        0x03,
+    )
+
+
+def test_day_program_is_sent_in_two_halves():
+    first, second = build_day_program("1A7E42", 1, "saturday", [(360, 17.0), (1440, 21.0)])
+    a = base64.b64decode(first.removeprefix("s:"))
+    b = base64.b64decode(second.removeprefix("s:"))
+    assert a[:11] == bytes.fromhex("000410000000 1a7e42 01 00".replace(" ", ""))
+    assert b[:11] == bytes.fromhex("000410000000 1a7e42 01 10".replace(" ", ""))
+    assert a[11:] == word(17.0, 360) + word(21.0, 1440) * 6
+    assert b[11:] == word(21.0, 1440) * 6

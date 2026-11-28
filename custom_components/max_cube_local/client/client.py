@@ -1,8 +1,15 @@
 import asyncio
 import logging
+from datetime import datetime
 
 from .models import Mode, SendResult, Snapshot
-from .protocol import build_set_temperature, parse_lines, parse_send_response
+from .protocol import (
+    build_day_program,
+    build_set_temperature,
+    build_set_temperatures,
+    parse_lines,
+    parse_send_response,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,43 +55,90 @@ class MaxCubeClient:
         self._lock = asyncio.Lock()
 
     async def fetch(self) -> Snapshot:
-        lines, _ = await self._talk(None)
+        lines, _ = await self._talk([])
         return parse_lines(lines)
 
     async def set_temperature(
-        self, rf_address: str, room_id: int, temp: float, mode: Mode
+        self,
+        rf_address: str,
+        room_id: int,
+        temp: float,
+        mode: Mode,
+        until: datetime | None = None,
     ) -> SendResult:
-        command = build_set_temperature(rf_address, room_id, temp, mode)
-        _, reply = await self._talk(command)
-        result = parse_send_response(reply)
-        if not result.accepted:
-            raise CommandRejectedError(
-                f"Cube rejected the command (duty cycle {result.duty_cycle}%, "
-                f"{result.free_slots} free slots)"
-            )
+        command = build_set_temperature(rf_address, room_id, temp, mode, until)
+        return await self._send([command])
+
+    async def set_temperatures(
+        self,
+        rf_address: str,
+        comfort: float,
+        eco: float,
+        top: float,
+        bottom: float,
+        offset_raw: int,
+        window_open_temp_raw: int,
+        window_open_duration_raw: int,
+    ) -> SendResult:
+        command = build_set_temperatures(
+            rf_address,
+            comfort,
+            eco,
+            top,
+            bottom,
+            offset_raw,
+            window_open_temp_raw,
+            window_open_duration_raw,
+        )
+        return await self._send([command])
+
+    async def set_day_programs(
+        self,
+        rf_address: str,
+        room_id: int,
+        programs: dict[str, list[tuple[int, float]]],
+    ) -> SendResult:
+        """Send the programs of several days over one connection."""
+        commands = [
+            command
+            for day, periods in programs.items()
+            for command in build_day_program(rf_address, room_id, day, periods)
+        ]
+        return await self._send(commands)
+
+    async def _send(self, commands: list[str]) -> SendResult:
+        _, replies = await self._talk(commands)
+        result = SendResult(0, True, 0)
+        for reply in replies:
+            result = parse_send_response(reply)
+            if not result.accepted:
+                raise CommandRejectedError(
+                    f"Cube rejected the command (duty cycle {result.duty_cycle}%, "
+                    f"{result.free_slots} free slots)"
+                )
         return result
 
-    async def _talk(self, command: str | None) -> tuple[list[str], str]:
+    async def _talk(self, commands: list[str]) -> tuple[list[str], list[str]]:
         async with self._lock:
             for attempt in range(self._retries + 1):
                 try:
-                    return await self._session(command)
+                    return await self._session(commands)
                 except CubeBusyError:
                     if attempt == self._retries:
                         raise
                     await asyncio.sleep(self._retry_delay * 2**attempt)
         raise AssertionError("unreachable")
 
-    async def _session(self, command: str | None) -> tuple[list[str], str]:
+    async def _session(self, commands: list[str]) -> tuple[list[str], list[str]]:
         reader, writer = await self._connect()
         try:
             lines = await self._read_until(reader, "L:")
-            reply = ""
-            if command is not None:
+            replies = []
+            for command in commands:
                 writer.write(command.encode() + b"\r\n")
                 await writer.drain()
-                reply = (await self._read_until(reader, "S:"))[-1]
-            return lines, reply
+                replies.append((await self._read_until(reader, "S:"))[-1])
+            return lines, replies
         finally:
             writer.close()
             try:

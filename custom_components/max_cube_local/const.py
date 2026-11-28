@@ -9,6 +9,8 @@ MIN_SCAN_INTERVAL = 5
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
     Platform.CLIMATE,
+    Platform.NUMBER,
     Platform.SENSOR,
+    Platform.SWITCH,
     Platform.BINARY_SENSOR,
 ]

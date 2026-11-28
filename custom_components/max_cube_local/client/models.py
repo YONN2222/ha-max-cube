@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import IntEnum
 
 
@@ -37,6 +38,13 @@ class Device:
     max_temp: float | None = None
     min_temp: float | None = None
     is_plug_adapter: bool = False
+    vacation_until: datetime | None = None
+    # Settings the Cube only accepts together with the temperatures, kept as sent by the device.
+    offset_raw: int = 7
+    window_open_temp_raw: int = 24
+    window_open_duration_raw: int = 3
+    # Weekly program per day name, each period as (end in minutes since midnight, temperature).
+    week_program: dict[str, list[tuple[int, float]]] | None = None
 
 
 @dataclass

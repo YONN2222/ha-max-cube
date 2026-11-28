@@ -65,6 +65,55 @@
       "restart": {
         "name": "Restart"
       }
+    },
+    "switch": {
+      "power": {
+        "name": "Power"
+      }
+    },
+    "number": {
+      "comfort_temperature": {
+        "name": "Comfort temperature"
+      },
+      "eco_temperature": {
+        "name": "Eco temperature"
+      },
+      "max_temperature": {
+        "name": "Maximum temperature"
+      },
+      "min_temperature": {
+        "name": "Minimum temperature"
+      }
+    }
+  },
+  "services": {
+    "set_vacation": {
+      "name": "Set vacation",
+      "description": "Hold a temperature until the given date and time, then return to the weekly program.",
+      "fields": {
+        "temperature": {
+          "name": "Temperature",
+          "description": "Temperature held during the vacation."
+        },
+        "end": {
+          "name": "End",
+          "description": "Date and time the vacation ends. The thermostat rounds it down to a half hour."
+        }
+      }
+    },
+    "set_week_program": {
+      "name": "Set week program",
+      "description": "Replace the weekly program of one or more days. Every day needs periods that end at 24:00.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "Days that get this program."
+        },
+        "periods": {
+          "name": "Periods",
+          "description": "Periods in order, each with an end time (HH:MM, multiples of 5 minutes) and the temperature until then."
+        }
+      }
     }
   }
 }

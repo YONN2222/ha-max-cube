@@ -1,0 +1,45 @@
+set_vacation:
+  target:
+    entity:
+      integration: max_cube_local
+      domain: climate
+  fields:
+    temperature:
+      required: true
+      default: 17
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+    end:
+      required: true
+      selector:
+        datetime:
+
+set_week_program:
+  target:
+    entity:
+      integration: max_cube_local
+      domain: climate
+  fields:
+    days:
+      required: true
+      selector:
+        select:
+          multiple: true
+          mode: list
+          options:
+            - monday
+            - tuesday
+            - wednesday
+            - thursday
+            - friday
+            - saturday
+            - sunday
+    periods:
+      required: true
+      example: '[{"until": "06:00", "temperature": 17}, {"until": "22:00", "temperature": 21}, {"until": "24:00", "temperature": 17}]'
+      selector:
+        object:
