@@ -251,8 +251,8 @@ def _apply_thermostat_live(device: Device, entry: bytes) -> None:
     device.vacation_until = None
     if device.mode is Mode.VACATION:
         raw = 0
-        if len(entry) >= 12:
-            device.vacation_until = decode_until(entry[9:12])
+        if len(entry) >= 11:
+            device.vacation_until = decode_until(entry[8:11])
     elif len(entry) >= 12:
         raw = ((entry[7] & 0x80) << 1) | entry[11]
     elif device.mode is not Mode.VACATION:

@@ -35,8 +35,8 @@ class MaxCubeTemperatureNumber(MaxCubeEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_entity_category = EntityCategory.CONFIG
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_native_min_value = 5.0
-    _attr_native_max_value = 30.0
+    _attr_native_min_value = 4.5
+    _attr_native_max_value = 30.5
     _attr_native_step = 0.5
     _attr_mode = NumberMode.BOX
 

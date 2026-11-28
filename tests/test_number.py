@@ -56,3 +56,11 @@ async def test_changing_comfort_keeps_the_other_settings(hass, sender):
     patcher.stop()
 
     sender.assert_awaited_once_with("1A7E42", 22.5, 17.0, 30.0, 5.0, 0x07, 0x1E, 0x03)
+
+
+async def test_numbers_allow_the_off_and_on_values(hass):
+    patcher, _ = await setup_cube(hass)
+    attributes = hass.states.get(PREFIX + "minimum_temperature").attributes
+    patcher.stop()
+
+    assert (attributes["min"], attributes["max"]) == (4.5, 30.5)

@@ -129,7 +129,7 @@ def test_vacation_command_carries_the_end_date_and_time():
 
 
 def test_vacation_end_is_read_back_from_the_live_data():
-    entry = l_entry("1A7E42", 0x12, 0x02, valve=0, target=34, tail=b"\x00\xd8\x1a\x25")
+    entry = l_entry("1A7E42", 0x12, 0x02, valve=0, target=34, tail=b"\xd8\x1a\x25")
     device = snapshot(entry).devices["1A7E42"]
     assert device.mode is Mode.VACATION
     assert device.vacation_until == datetime(2026, 12, 24, 18, 30)
