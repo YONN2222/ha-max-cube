@@ -24,10 +24,11 @@ def sender():
         yield mock
 
 
-def set_state(mode, target):
+def set_state(mode, target, plug=False):
     def apply(device):
         device.mode = mode
         device.target_temp = target
+        device.is_plug_adapter = plug
 
     return apply
 
@@ -162,7 +163,7 @@ async def test_wall_thermostat_action_uses_radiators_in_its_room(hass):
 
 
 async def test_preset_on_sets_the_on_temperature(hass, sender):
-    patcher = await setup_cube(hass)
+    patcher = await setup_cube(hass, set_state(Mode.MANUAL, 20.0, plug=True))
     await hass.services.async_call(
         "climate",
         "set_preset_mode",
@@ -175,7 +176,7 @@ async def test_preset_on_sets_the_on_temperature(hass, sender):
 
 
 async def test_on_temperature_is_reported_as_preset_on(hass):
-    patcher = await setup_cube(hass, set_state(Mode.MANUAL, 30.5))
+    patcher = await setup_cube(hass, set_state(Mode.MANUAL, 30.5, plug=True))
     state = hass.states.get(HEATER)
     patcher.stop()
 
@@ -229,7 +230,7 @@ async def test_range_stays_inside_what_home_assistant_can_show(hass):
 
 
 async def test_on_temperature_in_auto_mode_is_also_preset_on(hass):
-    patcher = await setup_cube(hass, set_state(Mode.AUTO, 30.5))
+    patcher = await setup_cube(hass, set_state(Mode.AUTO, 30.5, plug=True))
     state = hass.states.get(HEATER)
     patcher.stop()
 
@@ -383,3 +384,19 @@ async def test_set_week_program_rejects_a_broken_day(hass, program_sender, perio
     patcher.stop()
 
     program_sender.assert_not_awaited()
+
+
+async def test_on_preset_is_not_offered_for_a_radiator(hass):
+    patcher = await setup_cube(hass)
+    modes = hass.states.get(HEATER).attributes["preset_modes"]
+    patcher.stop()
+
+    assert modes == ["eco", "comfort", "boost", "away"]
+
+
+async def test_on_preset_is_offered_for_a_plug_adapter(hass):
+    patcher = await setup_cube(hass, set_state(Mode.MANUAL, 20.0, plug=True))
+    modes = hass.states.get(HEATER).attributes["preset_modes"]
+    patcher.stop()
+
+    assert "on" in modes

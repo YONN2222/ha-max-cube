@@ -86,7 +86,14 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
     _attr_name = None
     _attr_target_temperature_step = 0.5
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT, HVACMode.OFF]
-    _attr_preset_modes = [PRESET_ECO, PRESET_COMFORT, PRESET_BOOST, PRESET_ON, PRESET_AWAY]
+
+    @property
+    def preset_modes(self) -> list[str]:
+        modes = [PRESET_ECO, PRESET_COMFORT, PRESET_BOOST, PRESET_AWAY]
+        # Target 30.5 only makes sense for a plug adapter, a radiator would open fully.
+        device = self.device
+        return [*modes, PRESET_ON] if device and device.is_plug_adapter else modes
+
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.PRESET_MODE
@@ -182,7 +189,11 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
             return PRESET_BOOST
         if device.mode is Mode.VACATION:
             return PRESET_AWAY
-        if device.target_temp == ON_TEMP and device.mode in (Mode.MANUAL, Mode.AUTO):
+        if (
+            device.is_plug_adapter
+            and device.target_temp == ON_TEMP
+            and device.mode in (Mode.MANUAL, Mode.AUTO)
+        ):
             return PRESET_ON
         if device.mode is not Mode.MANUAL:
             return None
