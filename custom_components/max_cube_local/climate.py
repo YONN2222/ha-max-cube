@@ -4,6 +4,7 @@ from homeassistant.components.climate import (
     PRESET_ECO,
     ClimateEntity,
     ClimateEntityFeature,
+    HVACAction,
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
@@ -15,15 +16,16 @@ from .client.models import DeviceType, Mode
 from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
 from .entity import MaxCubeEntity
 
-THERMOSTATS = (
-    DeviceType.HEATING_THERMOSTAT,
-    DeviceType.HEATING_THERMOSTAT_PLUS,
-    DeviceType.WALL_THERMOSTAT,
-)
+RADIATORS = (DeviceType.HEATING_THERMOSTAT, DeviceType.HEATING_THERMOSTAT_PLUS)
+THERMOSTATS = (*RADIATORS, DeviceType.WALL_THERMOSTAT)
 
 # The Cube reports these two setpoints for "off" and "on" instead of a temperature.
 OFF_TEMP = 4.5
 ON_TEMP = 30.5
+# Home Assistant shows 5 to 30 degrees, the two values above stand for off and on.
+LOWEST_TEMP = 5.0
+HIGHEST_TEMP = 30.0
+PRESET_ON = "on"
 
 
 async def async_setup_entry(
@@ -43,10 +45,8 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
     _attr_name = None
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
-    _attr_min_temp = 5.0
-    _attr_max_temp = 30.0
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT, HVACMode.OFF]
-    _attr_preset_modes = [PRESET_ECO, PRESET_COMFORT, PRESET_BOOST]
+    _attr_preset_modes = [PRESET_ECO, PRESET_COMFORT, PRESET_BOOST, PRESET_ON]
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.PRESET_MODE
@@ -62,6 +62,16 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
         return super().available and not self.device.link_error
 
     @property
+    def min_temp(self) -> float:
+        device = self.device
+        return max((device and device.min_temp) or LOWEST_TEMP, LOWEST_TEMP)
+
+    @property
+    def max_temp(self) -> float:
+        device = self.device
+        return min((device and device.max_temp) or HIGHEST_TEMP, HIGHEST_TEMP)
+
+    @property
     def current_temperature(self) -> float | None:
         return self.device.current_temp
 
@@ -70,7 +80,7 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
         target = self.device.target_temp
         if target is None:
             return None
-        return min(max(target, self._attr_min_temp), self._attr_max_temp)
+        return min(max(target, self.min_temp), self.max_temp)
 
     @property
     def hvac_mode(self) -> HVACMode:
@@ -82,12 +92,30 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
         return HVACMode.HEAT
 
     @property
+    def hvac_action(self) -> HVACAction:
+        if self._valve_open():
+            return HVACAction.HEATING
+        return HVACAction.OFF if self.hvac_mode is HVACMode.OFF else HVACAction.IDLE
+
+    def _valve_open(self) -> bool:
+        device = self.device
+        if device.type is not DeviceType.WALL_THERMOSTAT:
+            return bool(device.valve_position)
+        return any(
+            other.valve_position
+            for other in self.coordinator.data.devices.values()
+            if other.room_id == device.room_id and other.type in RADIATORS
+        )
+
+    @property
     def preset_mode(self) -> str | None:
         device = self.device
         if device.mode is Mode.BOOST:
             return PRESET_BOOST
         if device.mode is not Mode.MANUAL:
             return None
+        if device.target_temp == ON_TEMP:
+            return PRESET_ON
         if device.target_temp == device.eco_temp:
             return PRESET_ECO
         if device.target_temp == device.comfort_temp:
@@ -95,7 +123,9 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
         return None
 
     async def async_set_temperature(self, **kwargs) -> None:
-        await self._send(kwargs[ATTR_TEMPERATURE], Mode.MANUAL)
+        # In auto mode the change holds until the next switching time of the weekly program.
+        mode = Mode.AUTO if self.device.mode is Mode.AUTO else Mode.MANUAL
+        await self._send(kwargs[ATTR_TEMPERATURE], mode)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         if hvac_mode is HVACMode.AUTO:
@@ -111,6 +141,9 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         if preset_mode == PRESET_BOOST:
             await self._send(0.0, Mode.BOOST)
+            return
+        if preset_mode == PRESET_ON:
+            await self._send(ON_TEMP, Mode.MANUAL)
             return
         temp = self.device.eco_temp if preset_mode == PRESET_ECO else self.device.comfort_temp
         if temp is None:

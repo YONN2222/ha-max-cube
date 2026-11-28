@@ -6,7 +6,7 @@ from custom_components.max_cube_local.client.client import MaxCubeClient
 from custom_components.max_cube_local.client.models import Mode, SendResult
 from tests.helpers import setup_cube as _setup_cube
 
-HEATER = "climate.heizung_wz"
+HEATER = "climate.wohnzimmer_heizung_wz"
 
 
 async def setup_cube(hass, mutate=None):
@@ -54,7 +54,7 @@ async def test_climate_only_for_thermostats(hass):
     patcher = await setup_cube(hass)
     patcher.stop()
 
-    assert hass.states.get("climate.wand_wz") is not None
+    assert hass.states.get("climate.wohnzimmer_wand_wz") is not None
     assert hass.states.get("climate.fenster_bad") is None
     assert hass.states.get("climate.eco_taster") is None
 
@@ -123,3 +123,103 @@ async def test_link_error_makes_entity_unavailable(hass):
     patcher.stop()
 
     assert state.state == "unavailable"
+
+
+def set_valve(valve, mode=Mode.AUTO, target=20.0):
+    def apply(device):
+        device.valve_position = valve
+        device.mode = mode
+        device.target_temp = target
+
+    return apply
+
+
+@pytest.mark.parametrize(
+    "valve, mode, target, action",
+    [
+        (30, Mode.AUTO, 20.0, "heating"),
+        (0, Mode.AUTO, 20.0, "idle"),
+        (0, Mode.MANUAL, 4.5, "off"),
+    ],
+)
+async def test_hvac_action_follows_valve(hass, valve, mode, target, action):
+    patcher = await setup_cube(hass, set_valve(valve, mode, target))
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.attributes["hvac_action"] == action
+
+
+async def test_wall_thermostat_action_uses_radiators_in_its_room(hass):
+    patcher = await setup_cube(hass, set_valve(40))
+    state = hass.states.get("climate.wohnzimmer_wand_wz")
+    patcher.stop()
+
+    assert state.attributes["hvac_action"] == "heating"
+
+
+async def test_preset_on_sets_the_on_temperature(hass, sender):
+    patcher = await setup_cube(hass)
+    await hass.services.async_call(
+        "climate",
+        "set_preset_mode",
+        {"entity_id": HEATER, "preset_mode": "on"},
+        blocking=True,
+    )
+    patcher.stop()
+
+    sender.assert_awaited_once_with("1A7E42", 1, 30.5, Mode.MANUAL)
+
+
+async def test_on_temperature_is_reported_as_preset_on(hass):
+    patcher = await setup_cube(hass, set_state(Mode.MANUAL, 30.5))
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.attributes["preset_mode"] == "on"
+
+
+async def test_changing_the_temperature_in_auto_mode_stays_in_auto(hass, sender):
+    patcher = await setup_cube(hass, set_state(Mode.AUTO, 20.0))
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": HEATER, "temperature": 22.0}, blocking=True
+    )
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    sender.assert_awaited_once_with("1A7E42", 1, 22.0, Mode.AUTO)
+    assert (state.state, state.attributes["temperature"]) == ("auto", 22.0)
+
+
+async def test_changing_the_temperature_in_boost_switches_to_manual(hass, sender):
+    patcher = await setup_cube(hass, set_state(Mode.BOOST, 30.0))
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": HEATER, "temperature": 21.0}, blocking=True
+    )
+    patcher.stop()
+
+    sender.assert_awaited_once_with("1A7E42", 1, 21.0, Mode.MANUAL)
+
+
+async def test_temperature_range_comes_from_the_device(hass):
+    def narrow(device):
+        device.min_temp = 6.0
+        device.max_temp = 25.0
+
+    patcher = await setup_cube(hass, narrow)
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert (state.attributes["min_temp"], state.attributes["max_temp"]) == (6.0, 25.0)
+
+
+async def test_range_stays_inside_what_home_assistant_can_show(hass):
+    def wide(device):
+        device.min_temp = 4.5
+        device.max_temp = 30.5
+
+    patcher = await setup_cube(hass, wide)
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert (state.attributes["min_temp"], state.attributes["max_temp"]) == (5.0, 30.0)

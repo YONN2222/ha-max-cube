@@ -1,5 +1,7 @@
 <div align="center">
 
+  <img src="custom_components/max_cube_local/brand/icon@2x.png" alt="MAX! Cube Local" width="128" />
+
   <h1>MAX! Cube Local</h1>
 
   <p><strong>Home Assistant for your eQ-3 MAX! thermostats, without locking out the MAX! app.</strong></p>
@@ -10,11 +12,6 @@
     <img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge" alt="HACS" />
     <img src="https://img.shields.io/badge/MIT-blue?style=for-the-badge" alt="License" />
   </p>
-  <p>
-    <a href="https://github.com/YONN2222/ha-max-cube"><img src="https://img.shields.io/github/stars/YONN2222/ha-max-cube?style=for-the-badge&color=FFD700" alt="GitHub Repo stars" /></a>
-    <a href="https://github.com/YONN2222/ha-max-cube/releases"><img src="https://img.shields.io/github/downloads/YONN2222/ha-max-cube/total?style=for-the-badge&label=Downloads&color=6495ED" alt="GitHub Downloads" /></a>
-    <a href="https://github.com/YONN2222/ha-max-cube/issues"><img src="https://img.shields.io/github/issues/YONN2222/ha-max-cube?style=for-the-badge&label=Issues&color=FF0000" alt="GitHub Issues" /></a>
-  </p>
 </div>
 
 <br />
@@ -23,9 +20,9 @@
 
 ## 1. Overview
 
-The MAX! Cube only talks to one client at a time. The built-in Home Assistant integration holds on to that connection, so the MAX! app can no longer connect as soon as Home Assistant runs. It also has no proper update logic and a few long-standing bugs.
+The MAX! Cube only talks to one client at a time. An integration that keeps its connection open blocks the MAX! app for as long as Home Assistant runs.
 
-This integration takes a different route: it connects, asks for the current state, and disconnects again, about once every 15 seconds. A single poll takes around a second, so the app can still get in between. Changes you make by hand on a thermostat usually show up in Home Assistant within that interval, plus the time the Cube itself needs to hear about it over radio.
+This integration takes a different route: it connects, asks for the current state, and disconnects again, by default every 15 seconds. Between two polls the Cube is free, so the app can still connect. Changes made by hand on a thermostat reach Home Assistant with the next poll, plus the time the Cube needs to hear about it over radio.
 
 ## 2. Features
 
@@ -33,7 +30,7 @@ This integration takes a different route: it connects, asks for the current stat
 - **Real climate entities**: set the temperature, switch between auto, heat and off, use the eco, comfort and boost presets.
 - **Extra sensors**: valve position, battery, link problems, and diagnostics for the Cube itself (firmware, radio duty cycle).
 - **Short connections only**: the MAX! app keeps working.
-- **Set up in the UI**: finds the Cube on your network, or enter the IP address by hand.
+- **Set up in the UI**: enter the IP address of your Cube, or let Home Assistant try to find it.
 - **Careful with your Cube**: version 1 only reads values and sets temperature and mode. It never touches rooms, pairing or weekly programs.
 - **Local only**: no cloud, no tracking, no data leaves your network.
 - **German and English** translations.

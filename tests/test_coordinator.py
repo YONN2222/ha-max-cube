@@ -97,17 +97,54 @@ async def test_set_temperature_sends_command_and_updates_state_right_away(hass, 
     assert fetch_mock.await_count == 1
 
 
-async def test_auto_command_keeps_known_target(hass, entry, snapshot):
-    with fetch(return_value=snapshot):
-        await hass.config_entries.async_setup(entry.entry_id)
-        coordinator = entry.runtime_data
-        with patch.object(
-            MaxCubeClient, "set_temperature", AsyncMock(return_value=SendResult(0, True, 49))
-        ):
-            await coordinator.async_set_temperature("1A7E42", 1, 0.0, Mode.AUTO)
+def fresh_snapshot():
+    return parse_lines(CANNED_LINES)
 
-    device = coordinator.data.devices["1A7E42"]
-    assert (device.target_temp, device.mode) == (20.0, Mode.AUTO)
+
+async def send_auto(hass, entry, delays=()):
+    coordinator = entry.runtime_data
+    sender = AsyncMock(return_value=SendResult(0, True, 49))
+    delay_patch = patch("custom_components.max_cube_local.coordinator.FOLLOW_UP_DELAYS", delays)
+    with delay_patch, patch.object(MaxCubeClient, "set_temperature", sender):
+        await coordinator.async_set_temperature("1A7E42", 1, 0.0, Mode.AUTO)
+        await coordinator._follow_up
+    return coordinator
+
+
+async def test_auto_command_hides_the_target_until_the_cube_knows_it(hass, entry):
+    with fetch(side_effect=lambda: fresh_snapshot()):
+        await hass.config_entries.async_setup(entry.entry_id)
+        coordinator = await send_auto(hass, entry)
+
+        device = coordinator.data.devices["1A7E42"]
+        assert (device.target_temp, device.mode) == (None, Mode.AUTO)
+
+        # The Cube still reports the setpoint from before: do not show it as new.
+        await coordinator.async_refresh()
+        assert coordinator.data.devices["1A7E42"].target_temp is None
+
+
+async def test_target_shows_once_the_cube_reports_a_new_one(hass, entry):
+    def changed():
+        snapshot = fresh_snapshot()
+        snapshot.devices["1A7E42"].target_temp = 19.5
+        return snapshot
+
+    with fetch(side_effect=lambda: fresh_snapshot()) as fetch_mock:
+        await hass.config_entries.async_setup(entry.entry_id)
+        coordinator = await send_auto(hass, entry)
+        fetch_mock.side_effect = changed
+        await coordinator.async_refresh()
+
+    assert coordinator.data.devices["1A7E42"].target_temp == 19.5
+
+
+async def test_auto_command_polls_again_a_few_times(hass, entry):
+    with fetch(side_effect=lambda: fresh_snapshot()) as fetch_mock:
+        await hass.config_entries.async_setup(entry.entry_id)
+        await send_auto(hass, entry, delays=(0, 0, 0))
+
+    assert fetch_mock.await_count == 1 + 3
 
 
 async def test_rejected_command_becomes_home_assistant_error(hass, entry, snapshot):
@@ -128,3 +165,18 @@ async def test_update_failed_type(hass, entry, snapshot):
 
     with fetch(side_effect=CubeUnreachableError("down")), pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
+
+
+async def test_a_new_setpoint_in_auto_mode_stays_shown_until_the_cube_confirms(hass, entry):
+    with fetch(side_effect=lambda: fresh_snapshot()):
+        await hass.config_entries.async_setup(entry.entry_id)
+        coordinator = entry.runtime_data
+        with patch.object(
+            MaxCubeClient, "set_temperature", AsyncMock(return_value=SendResult(0, True, 49))
+        ):
+            await coordinator.async_set_temperature("1A7E42", 1, 22.0, Mode.AUTO)
+
+        assert coordinator.data.devices["1A7E42"].target_temp == 22.0
+        # The Cube still reports the old setpoint: our value stays.
+        await coordinator.async_refresh()
+        assert coordinator.data.devices["1A7E42"].target_temp == 22.0

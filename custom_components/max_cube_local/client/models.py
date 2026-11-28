@@ -34,6 +34,8 @@ class Device:
     window_open: bool | None = None
     eco_temp: float | None = None
     comfort_temp: float | None = None
+    max_temp: float | None = None
+    min_temp: float | None = None
 
 
 @dataclass

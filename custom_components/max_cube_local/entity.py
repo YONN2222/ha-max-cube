@@ -1,3 +1,4 @@
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -14,6 +15,22 @@ MODELS = {
 }
 
 
+def _device_name(device: Device, room: str | None) -> str:
+    """Start with the room, so "Thermostat 1" in every room can be told apart."""
+    if not room or room.lower() in device.name.lower():
+        return device.name
+    return f"{room} {device.name}"
+
+
+def _via_cube(coordinator: MaxCubeCoordinator) -> DeviceInfo:
+    """Link a device to the Cube, using the key the running Home Assistant knows."""
+    serial = coordinator.data.cube.serial
+    if "via_device_id" not in DeviceInfo.__annotations__:
+        return DeviceInfo(via_device=(DOMAIN, serial))
+    cube = dr.async_get(coordinator.hass).async_get_device(identifiers={(DOMAIN, serial)})
+    return DeviceInfo(via_device_id=cube.id) if cube else DeviceInfo()
+
+
 class MaxCubeEntity(CoordinatorEntity[MaxCubeCoordinator]):
     _attr_has_entity_name = True
 
@@ -26,13 +43,13 @@ class MaxCubeEntity(CoordinatorEntity[MaxCubeCoordinator]):
         room = coordinator.data.rooms.get(device.room_id)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, rf_address)},
-            name=device.name,
+            name=_device_name(device, room.name if room else None),
             manufacturer="eQ-3",
             model=MODELS.get(device.type),
             serial_number=device.serial,
-            via_device=(DOMAIN, coordinator.data.cube.serial),
             suggested_area=room.name if room else None,
         )
+        self._attr_device_info.update(_via_cube(coordinator))
 
     @property
     def device(self) -> Device | None:

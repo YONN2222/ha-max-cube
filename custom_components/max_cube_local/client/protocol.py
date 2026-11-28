@@ -11,7 +11,7 @@ THERMOSTATS = (
     DeviceType.WALL_THERMOSTAT,
 )
 
-# Prefix of every set temperature command, taken from the Cube protocol notes.
+# Fixed prefix of every set temperature command.
 SET_TEMPERATURE_HEADER = bytes([0x00, 0x04, 0x40, 0x00, 0x00, 0x00])
 
 
@@ -119,6 +119,8 @@ def _apply_config(devices: dict[str, Device], body: str) -> None:
     data = base64.b64decode(payload)
     device.comfort_temp = data[18] / 2
     device.eco_temp = data[19] / 2
+    device.max_temp = data[20] / 2
+    device.min_temp = data[21] / 2
 
 
 def _apply_live(devices: dict[str, Device], body: str) -> None:

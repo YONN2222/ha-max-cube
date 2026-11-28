@@ -48,7 +48,7 @@ DESCRIPTIONS = (
     DeviceBinarySensorDescription(
         key="eco_mode",
         translation_key="eco_mode",
-        # Provisional: the Eco button reports its state as a mode, checked on real hardware later.
+        # The Eco button reports its state as a mode.
         value=lambda device: None if device.mode is None else device.mode is Mode.MANUAL,
         types=(DeviceType.PUSH_BUTTON,),
     ),

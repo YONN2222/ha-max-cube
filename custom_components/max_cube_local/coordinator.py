@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import time
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -17,6 +19,11 @@ from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
+# Seconds to wait before each extra poll after a command to auto or boost mode.
+FOLLOW_UP_DELAYS = (3, 5, 7, 15, 30)
+# How long we wait for the Cube to report a setpoint we just sent.
+PENDING_SECONDS = 60
+
 type MaxCubeConfigEntry = ConfigEntry[MaxCubeCoordinator]
 
 
@@ -31,12 +38,31 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
             update_interval=timedelta(seconds=seconds),
         )
         self.client = client
+        self._pending: dict[str, tuple[float | None, float | None, float]] = {}
+        self._follow_up: asyncio.Task | None = None
 
     async def _async_update_data(self) -> Snapshot:
         try:
-            return await self.client.fetch()
+            snapshot = await self.client.fetch()
         except (CubeBusyError, CubeUnreachableError) as err:
             raise UpdateFailed(str(err)) from err
+        self._apply_pending_targets(snapshot)
+        return snapshot
+
+    def _apply_pending_targets(self, snapshot: Snapshot) -> None:
+        """Keep showing what we sent until the Cube reports it, instead of the old setpoint.
+
+        The Cube learns about a change from the thermostat over radio, which can take a
+        while. Until then it keeps reporting the setpoint from before.
+        """
+        for rf_address, (expected, old_target, deadline) in list(self._pending.items()):
+            device = snapshot.devices.get(rf_address)
+            reported = device.target_temp if device else None
+            confirmed = reported == expected if expected is not None else reported != old_target
+            if device is None or confirmed or time.monotonic() > deadline:
+                del self._pending[rf_address]
+            else:
+                device.target_temp = expected
 
     async def async_set_temperature(
         self, rf_address: str, room_id: int, temp: float, mode: Mode
@@ -53,7 +79,26 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
         # the next regular poll confirms it.
         device = self.data.devices.get(rf_address)
         if device is not None:
+            # A temperature of 0 with auto or boost means: go back to the weekly program.
+            expected = temp if mode in (Mode.MANUAL, Mode.VACATION) or temp else None
+            self._pending[rf_address] = (
+                expected,
+                device.target_temp,
+                time.monotonic() + PENDING_SECONDS,
+            )
             device.mode = mode
-            if mode in (Mode.MANUAL, Mode.VACATION):
-                device.target_temp = temp
+            device.target_temp = expected
             self.async_set_updated_data(self.data)
+        self._start_follow_up()
+
+    def _start_follow_up(self) -> None:
+        if self._follow_up is not None:
+            self._follow_up.cancel()
+        self._follow_up = self.config_entry.async_create_background_task(
+            self.hass, self._poll_a_few_times(), f"{self.name} follow up"
+        )
+
+    async def _poll_a_few_times(self) -> None:
+        for delay in FOLLOW_UP_DELAYS:
+            await asyncio.sleep(delay)
+            await self.async_refresh()

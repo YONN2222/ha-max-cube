@@ -59,11 +59,11 @@ DEVICES = [
 ]
 
 
-def snapshot(*extra_l: bytes):
+def snapshot(*extra_l: bytes, top=30.0, bottom=5.0):
     lines = [
         H_LINE,
         meta_line(ROOMS, DEVICES),
-        config_line("1A7E42", 1, 1, 21.0, 17.0, 30.0, 5.0),
+        config_line("1A7E42", 1, 1, 21.0, 17.0, top, bottom),
         REAL_L,
     ]
     if extra_l:
@@ -101,6 +101,11 @@ def test_config_gives_eco_and_comfort_temperature():
     device = snapshot().devices["1A7E42"]
     assert device.comfort_temp == 21.0
     assert device.eco_temp == 17.0
+
+
+def test_config_gives_the_allowed_temperature_range():
+    device = snapshot(top=28.0, bottom=6.5).devices["1A7E42"]
+    assert (device.max_temp, device.min_temp) == (28.0, 6.5)
 
 
 def test_real_l_message_values():

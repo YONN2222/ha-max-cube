@@ -1,6 +1,7 @@
 {
   "domain": "max_cube_local",
   "name": "MAX! Cube Local",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@YONN2222"],
   "config_flow": true,
   "documentation": "https://github.com/YONN2222/ha-max-cube",
