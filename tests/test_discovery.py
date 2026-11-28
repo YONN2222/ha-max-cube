@@ -4,6 +4,7 @@ from custom_components.max_cube_local.client.discovery import (
     DiscoveredCube,
     discover,
     parse_discovery_reply,
+    reboot_cube,
 )
 
 REPLY = b"eQ3MaxAp" + b"KEQ0523864" + b"\x3d" + bytes.fromhex("097f2c") + b"\x01\x13"
@@ -66,3 +67,18 @@ async def test_discover_receives_replies_sent_to_the_discovery_port(socket_enabl
         transport.close()
 
     assert found == [DiscoveredCube("127.0.0.1", "KEQ0523864", "097F2C")]
+
+
+async def test_reboot_sends_the_reboot_datagram_to_the_cube(socket_enabled):
+    loop = asyncio.get_running_loop()
+    transport, responder = await loop.create_datagram_endpoint(
+        Responder, local_addr=("127.0.0.1", 0)
+    )
+    port = transport.get_extra_info("sockname")[1]
+    try:
+        await reboot_cube("127.0.0.1", "KEQ0523864", port=port)
+        await asyncio.sleep(0.1)
+    finally:
+        transport.close()
+
+    assert responder.requests == [b"eQ3Max*\x00KEQ0523864R"]

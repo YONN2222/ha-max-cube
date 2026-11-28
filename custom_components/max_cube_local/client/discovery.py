@@ -5,6 +5,7 @@ from dataclasses import dataclass
 DISCOVERY_PORT = 23272
 DISCOVERY_REQUEST = b"eQ3Max*\x00**********I"
 REPLY_PREFIX = b"eQ3MaxAp"
+REBOOT_PREFIX = b"eQ3Max*\x00"
 
 
 @dataclass(frozen=True)
@@ -57,3 +58,15 @@ async def discover(
     finally:
         transport.close()
     return list(collector.found.values())
+
+
+async def reboot_cube(host: str, serial: str, port: int = DISCOVERY_PORT) -> None:
+    """Restart the Cube. It answers nothing and is back after about a minute."""
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(
+        asyncio.DatagramProtocol, remote_addr=(host, port)
+    )
+    try:
+        transport.sendto(REBOOT_PREFIX + serial.encode("ascii") + b"R")
+    finally:
+        transport.close()

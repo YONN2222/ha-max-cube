@@ -130,6 +130,7 @@ def set_valve(valve, mode=Mode.AUTO, target=20.0):
         device.valve_position = valve
         device.mode = mode
         device.target_temp = target
+        device.current_temp = 18.0
 
     return apply
 
@@ -223,3 +224,42 @@ async def test_range_stays_inside_what_home_assistant_can_show(hass):
     patcher.stop()
 
     assert (state.attributes["min_temp"], state.attributes["max_temp"]) == (5.0, 30.0)
+
+
+async def test_on_temperature_in_auto_mode_is_also_preset_on(hass):
+    patcher = await setup_cube(hass, set_state(Mode.AUTO, 30.5))
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.state == "auto"
+    assert state.attributes["preset_mode"] == "on"
+
+
+async def test_open_valve_in_a_room_that_is_warm_enough_is_idle(hass):
+    def warm(device):
+        device.valve_position = 16
+        device.mode = Mode.AUTO
+        device.target_temp = 19.5
+        device.current_temp = 20.4
+
+    patcher = await setup_cube(hass, warm)
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.attributes["hvac_action"] == "idle"
+
+
+async def test_plug_adapter_has_no_current_temperature_and_heats_while_on(hass):
+    def plug(device):
+        device.is_plug_adapter = True
+        device.mode = Mode.AUTO
+        device.target_temp = 30.5
+        device.current_temp = 20.0
+        device.valve_position = 100
+
+    patcher = await setup_cube(hass, plug)
+    state = hass.states.get(HEATER)
+    patcher.stop()
+
+    assert state.attributes["current_temperature"] is None
+    assert state.attributes["hvac_action"] == "heating"

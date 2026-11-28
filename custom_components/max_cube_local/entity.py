@@ -27,7 +27,13 @@ def _via_cube(coordinator: MaxCubeCoordinator) -> DeviceInfo:
     serial = coordinator.data.cube.serial
     if "via_device_id" not in DeviceInfo.__annotations__:
         return DeviceInfo(via_device=(DOMAIN, serial))
-    cube = dr.async_get(coordinator.hass).async_get_device(identifiers={(DOMAIN, serial)})
+    registry = dr.async_get(coordinator.hass)
+    if hasattr(registry, "async_get_device_by_identifier"):
+        cube = registry.async_get_device_by_identifier(
+            (DOMAIN, serial), coordinator.config_entry.entry_id
+        )
+    else:
+        cube = registry.async_get_device(identifiers={(DOMAIN, serial)})
     return DeviceInfo(via_device_id=cube.id) if cube else DeviceInfo()
 
 

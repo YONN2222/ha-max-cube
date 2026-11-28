@@ -121,6 +121,8 @@ def _apply_config(devices: dict[str, Device], body: str) -> None:
     device.eco_temp = data[19] / 2
     device.max_temp = data[20] / 2
     device.min_temp = data[21] / 2
+    # The plug adapter reports itself as a radiator thermostat with this firmware byte.
+    device.is_plug_adapter = device.type is not DeviceType.WALL_THERMOSTAT and data[7] == 170
 
 
 def _apply_live(devices: dict[str, Device], body: str) -> None:

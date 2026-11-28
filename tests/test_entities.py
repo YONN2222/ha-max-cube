@@ -74,10 +74,7 @@ async def test_device_names_start_with_the_room(hass):
     patcher.stop()
 
     registry = dr.async_get(hass)
-    names = {
-        device.name
-        for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
-    }
+    names = {device.name for device in dr.async_entries_for_config_entry(registry, entry.entry_id)}
     assert "Wohnzimmer Heizung WZ" in names
     assert "Bad Fenster Bad" not in names
     assert "Fenster Bad" in names

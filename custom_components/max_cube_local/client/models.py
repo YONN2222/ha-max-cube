@@ -36,6 +36,7 @@ class Device:
     comfort_temp: float | None = None
     max_temp: float | None = None
     min_temp: float | None = None
+    is_plug_adapter: bool = False
 
 
 @dataclass

@@ -41,9 +41,12 @@ async def async_setup_entry(
     )
 
 
+# Newer Home Assistant versions want native_* attributes, older ones do not know them.
+NATIVE_TEMPERATURES = hasattr(ClimateEntity, "native_current_temperature")
+
+
 class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
     _attr_name = None
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT, HVACMode.OFF]
     _attr_preset_modes = [PRESET_ECO, PRESET_COMFORT, PRESET_BOOST, PRESET_ON]
@@ -71,16 +74,37 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
         device = self.device
         return min((device and device.max_temp) or HIGHEST_TEMP, HIGHEST_TEMP)
 
-    @property
-    def current_temperature(self) -> float | None:
-        return self.device.current_temp
+    def _current_temperature(self) -> float | None:
+        device = self.device
+        return None if device.is_plug_adapter else device.current_temp
 
-    @property
-    def target_temperature(self) -> float | None:
+    def _target_temperature(self) -> float | None:
         target = self.device.target_temp
         if target is None:
             return None
         return min(max(target, self.min_temp), self.max_temp)
+
+    if NATIVE_TEMPERATURES:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+
+        @property
+        def native_current_temperature(self) -> float | None:
+            return self._current_temperature()
+
+        @property
+        def native_target_temperature(self) -> float | None:
+            return self._target_temperature()
+
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self._current_temperature()
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self._target_temperature()
 
     @property
     def hvac_mode(self) -> HVACMode:
@@ -93,7 +117,14 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
 
     @property
     def hvac_action(self) -> HVACAction:
-        if self._valve_open():
+        device = self.device
+        warm_enough = (
+            not device.is_plug_adapter
+            and device.current_temp is not None
+            and device.target_temp is not None
+            and device.current_temp >= device.target_temp
+        )
+        if self._valve_open() and not warm_enough:
             return HVACAction.HEATING
         return HVACAction.OFF if self.hvac_mode is HVACMode.OFF else HVACAction.IDLE
 
@@ -112,10 +143,10 @@ class MaxCubeClimate(MaxCubeEntity, ClimateEntity):
         device = self.device
         if device.mode is Mode.BOOST:
             return PRESET_BOOST
+        if device.target_temp == ON_TEMP and device.mode in (Mode.MANUAL, Mode.AUTO):
+            return PRESET_ON
         if device.mode is not Mode.MANUAL:
             return None
-        if device.target_temp == ON_TEMP:
-            return PRESET_ON
         if device.target_temp == device.eco_temp:
             return PRESET_ECO
         if device.target_temp == device.comfort_temp:

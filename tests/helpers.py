@@ -14,9 +14,7 @@ async def setup_cube(hass, mutate=None):
     snapshot = parse_lines(CANNED_LINES)
     if mutate:
         mutate(snapshot)
-    entry = MockConfigEntry(
-        domain=DOMAIN, unique_id="KEQ0523864", data={CONF_HOST: "192.168.1.50"}
-    )
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="KEQ0523864", data={CONF_HOST: "192.168.1.50"})
     entry.add_to_hass(hass)
     patcher = patch.object(MaxCubeClient, "fetch", AsyncMock(return_value=snapshot))
     patcher.start()

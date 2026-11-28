@@ -28,9 +28,7 @@ def snapshot():
 
 @pytest.fixture
 def entry(hass):
-    entry = MockConfigEntry(
-        domain=DOMAIN, unique_id="KEQ0523864", data={CONF_HOST: "192.168.1.50"}
-    )
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="KEQ0523864", data={CONF_HOST: "192.168.1.50"})
     entry.add_to_hass(hass)
     return entry
 
@@ -152,9 +150,12 @@ async def test_rejected_command_becomes_home_assistant_error(hass, entry, snapsh
         await hass.config_entries.async_setup(entry.entry_id)
     coordinator = entry.runtime_data
 
-    with patch.object(
-        MaxCubeClient, "set_temperature", AsyncMock(side_effect=CommandRejectedError("full"))
-    ), pytest.raises(HomeAssistantError):
+    with (
+        patch.object(
+            MaxCubeClient, "set_temperature", AsyncMock(side_effect=CommandRejectedError("full"))
+        ),
+        pytest.raises(HomeAssistantError),
+    ):
         await coordinator.async_set_temperature("1A7E42", 1, 19.5, Mode.MANUAL)
 
 

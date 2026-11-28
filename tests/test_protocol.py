@@ -33,8 +33,8 @@ def meta_line(rooms, devices) -> str:
     return f"M:00,01,{b64(out)}"
 
 
-def config_line(rf, dev_type, room_id, comfort, eco, top, bottom) -> str:
-    data = bytes([0, *bytes.fromhex(rf), dev_type, room_id, 0x10, 0x00])
+def config_line(rf, dev_type, room_id, comfort, eco, top, bottom, firmware=0x00) -> str:
+    data = bytes([0, *bytes.fromhex(rf), dev_type, room_id, 0x10, firmware])
     data += b"KEQ0000000" + bytes([int(comfort * 2), int(eco * 2), int(top * 2), int(bottom * 2)])
     data += bytes([0x07, 0x1E, 0x03])
     return f"C:{rf},{b64(data)}"
@@ -59,11 +59,11 @@ DEVICES = [
 ]
 
 
-def snapshot(*extra_l: bytes, top=30.0, bottom=5.0):
+def snapshot(*extra_l: bytes, top=30.0, bottom=5.0, firmware=0x00):
     lines = [
         H_LINE,
         meta_line(ROOMS, DEVICES),
-        config_line("1A7E42", 1, 1, 21.0, 17.0, top, bottom),
+        config_line("1A7E42", 1, 1, 21.0, 17.0, top, bottom, firmware),
         REAL_L,
     ]
     if extra_l:
@@ -106,6 +106,11 @@ def test_config_gives_eco_and_comfort_temperature():
 def test_config_gives_the_allowed_temperature_range():
     device = snapshot(top=28.0, bottom=6.5).devices["1A7E42"]
     assert (device.max_temp, device.min_temp) == (28.0, 6.5)
+
+
+def test_firmware_170_marks_a_plug_adapter():
+    assert snapshot(firmware=170).devices["1A7E42"].is_plug_adapter
+    assert not snapshot(firmware=0x1E).devices["1A7E42"].is_plug_adapter
 
 
 def test_real_l_message_values():

@@ -60,6 +60,11 @@
       "eco_mode": {
         "name": "Eco mode"
       }
+    },
+    "button": {
+      "restart": {
+        "name": "Restart"
+      }
     }
   }
 }
