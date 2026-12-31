@@ -1,3 +1,5 @@
+from typing import Any
+
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -22,11 +24,11 @@ def _device_name(device: Device, room: str | None) -> str:
     return f"{room} {device.name}"
 
 
-def _via_cube(coordinator: MaxCubeCoordinator) -> DeviceInfo:
+def _via_cube(coordinator: MaxCubeCoordinator) -> dict[str, Any]:
     """Link a device to the Cube, using the key the running Home Assistant knows."""
     serial = coordinator.data.cube.serial
     if "via_device_id" not in DeviceInfo.__annotations__:
-        return DeviceInfo(via_device=(DOMAIN, serial))
+        return {"via_device": (DOMAIN, serial)}
     registry = dr.async_get(coordinator.hass)
     if hasattr(registry, "async_get_device_by_identifier"):
         cube = registry.async_get_device_by_identifier(
@@ -34,7 +36,7 @@ def _via_cube(coordinator: MaxCubeCoordinator) -> DeviceInfo:
         )
     else:
         cube = registry.async_get_device(identifiers={(DOMAIN, serial)})
-    return DeviceInfo(via_device_id=cube.id) if cube else DeviceInfo()
+    return {"via_device_id": cube.id} if cube else {}
 
 
 class MaxCubeEntity(CoordinatorEntity[MaxCubeCoordinator]):
