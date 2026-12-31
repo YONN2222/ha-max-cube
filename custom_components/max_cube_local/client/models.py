@@ -26,6 +26,8 @@ class Device:
     name: str
     type: DeviceType
     room_id: int | None = None
+    # The device list can name devices the Cube is no longer paired with.
+    paired: bool = False
     mode: Mode | None = None
     target_temp: float | None = None
     current_temp: float | None = None
@@ -59,8 +61,8 @@ class CubeInfo:
     serial: str
     rf_address: str
     firmware: str
-    duty_cycle: int
-    free_slots: int
+    duty_cycle: int | None
+    free_slots: int | None
 
 
 @dataclass

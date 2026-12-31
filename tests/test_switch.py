@@ -6,7 +6,7 @@ from custom_components.max_cube_local.client.client import MaxCubeClient
 from custom_components.max_cube_local.client.models import Mode, SendResult
 from tests.helpers import setup_cube
 
-SWITCH = "switch.wohnzimmer_heizung_wz_power"
+SWITCH = "switch.wohnzimmer_wohnzimmer_heizung_wz_power"
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ async def test_turning_on_sends_the_on_temperature(hass, sender):
     await hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, 30.5, Mode.MANUAL)
+    sender.assert_awaited_once_with("1A7E42", 1, 30.5, Mode.MANUAL, None)
 
 
 async def test_turning_off_in_auto_mode_keeps_auto(hass, sender):
@@ -56,4 +56,4 @@ async def test_turning_off_in_auto_mode_keeps_auto(hass, sender):
     await hass.services.async_call("switch", "turn_off", {"entity_id": SWITCH}, blocking=True)
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, 4.5, Mode.AUTO)
+    sender.assert_awaited_once_with("1A7E42", 1, 4.5, Mode.AUTO, None)

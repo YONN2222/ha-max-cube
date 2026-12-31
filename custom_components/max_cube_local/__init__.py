@@ -8,7 +8,10 @@ from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MaxCubeConfigEntry) -> bool:
-    coordinator = MaxCubeCoordinator(hass, entry, MaxCubeClient(entry.data[CONF_HOST]))
+    client = MaxCubeClient(entry.data[CONF_HOST])
+    # Also runs when the setup fails, an open connection would lock everybody out.
+    entry.async_on_unload(client.close)
+    coordinator = MaxCubeCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 

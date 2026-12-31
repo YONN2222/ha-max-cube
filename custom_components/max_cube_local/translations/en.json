@@ -33,7 +33,7 @@
           "scan_interval": "Update interval (seconds)"
         },
         "data_description": {
-          "scan_interval": "How often the Cube is asked for new values, at least 5 seconds."
+          "scan_interval": "How often the Cube is asked for new values, at least 30 seconds."
         }
       }
     }
@@ -51,6 +51,9 @@
       },
       "free_slots": {
         "name": "Free command slots"
+      },
+      "paired_devices": {
+        "name": "Paired devices"
       }
     },
     "binary_sensor": {
@@ -64,6 +67,9 @@
     "button": {
       "restart": {
         "name": "Restart"
+      },
+      "release": {
+        "name": "Free for the MAX! app"
       }
     },
     "switch": {

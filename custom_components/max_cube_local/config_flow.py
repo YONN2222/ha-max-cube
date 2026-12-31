@@ -1,5 +1,6 @@
 import voluptuous as vol
 from homeassistant.config_entries import (
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -14,12 +15,15 @@ from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, MIN_SCAN_I
 
 async def probe_cube(host: str) -> tuple[str | None, str | None]:
     """Connect once and return (serial, error key)."""
+    client = MaxCubeClient(host, retries=1)
     try:
-        snapshot = await MaxCubeClient(host, retries=1).fetch()
+        snapshot = await client.fetch()
     except CubeBusyError:
         return None, "cube_busy"
     except CubeUnreachableError:
         return None, "cannot_connect"
+    finally:
+        await client.close()
     return snapshot.cube.serial, None
 
 
@@ -62,6 +66,9 @@ class MaxCubeConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            if entry.state is ConfigEntryState.LOADED:
+                # The Cube only talks to one client, and that is us.
+                await entry.runtime_data.client.close()
             serial, error = await probe_cube(user_input[CONF_HOST])
             if error is None:
                 await self.async_set_unique_id(serial)

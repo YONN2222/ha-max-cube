@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from .models import Mode, SendResult, Snapshot
@@ -7,6 +9,7 @@ from .protocol import (
     build_day_program,
     build_set_temperature,
     build_set_temperatures,
+    live_addresses,
     parse_lines,
     parse_send_response,
 )
@@ -28,15 +31,20 @@ class CubeUnreachableError(MaxCubeError):
     """No answer from the Cube."""
 
 
+class CubeClosedError(CubeUnreachableError):
+    """The Cube closed a connection that was open before."""
+
+
 class CommandRejectedError(MaxCubeError):
     """The Cube did not accept a command, e.g. because its radio budget is used up."""
 
 
 class MaxCubeClient:
-    """Talks to the Cube with one short lived connection per call.
+    """Talks to the Cube over one connection that stays open.
 
-    The Cube only serves one TCP client at a time, so a connection is never kept
-    open between calls. That is what keeps the official MAX! app usable.
+    On every new connection the Cube sends everything it knows, and some Cubes crash or
+    lose their devices when that happens all the time. So we connect once and then only
+    ask for small parts: the live values, plus the settings of one device per poll.
     """
 
     def __init__(
@@ -53,10 +61,42 @@ class MaxCubeClient:
         self._retries = retries
         self._retry_delay = retry_delay
         self._lock = asyncio.Lock()
+        self._reader: asyncio.StreamReader | None = None
+        self._writer: asyncio.StreamWriter | None = None
+        # Devices whose settings are read next, one per poll.
+        self._config_queue: list[str] = []
+        # Everything the Cube told us, with the newest version of every line.
+        self.last_lines: list[str] = []
+        # When the Cube last reported its radio budget. It only does that on connecting
+        # and after a command.
+        self.budget_at = 0.0
+        self.on_commands: Callable[[list[str], list[str]], Awaitable[None]] | None = None
 
     async def fetch(self) -> Snapshot:
-        lines, _ = await self._talk([])
-        return parse_lines(lines)
+        await self._run(self._poll)
+        return parse_lines(self.last_lines)
+
+    async def close(self) -> None:
+        async with self._lock:
+            if self._writer is not None:
+                self._writer.write(b"q:\r\n")
+            self._drop()
+
+    async def write_list(self, meta_lines: list[str]) -> None:
+        """Write the room and device list back, given as the M lines the Cube once sent."""
+
+        async def write() -> None:
+            for line in meta_lines:
+                index, _, data = line[2:].split(",", 2)
+                await self._ask(f"m:{index},{data}", "A:")
+
+        await self._run(write)
+        others = [line for line in self.last_lines if not line.startswith("M:")]
+        self.last_lines = [*others[:1], *meta_lines, *others[1:]]
+
+    def read_config_soon(self, rf_address: str) -> None:
+        """Read the settings of a device in the next polls, it takes a while to confirm them."""
+        self._config_queue = [rf_address.lower()] * 3 + self._config_queue
 
     async def set_temperature(
         self,
@@ -107,10 +147,20 @@ class MaxCubeClient:
         return await self._send(commands)
 
     async def _send(self, commands: list[str]) -> SendResult:
-        _, replies = await self._talk(commands)
+        replies: list[str] = []
+
+        async def send() -> None:
+            replies.clear()
+            for command in commands:
+                replies.append(await self._ask(command, "S:"))
+
+        await self._run(send)
+        if self.on_commands:
+            await self.on_commands(commands, replies)
         result = SendResult(0, True, 0)
         for reply in replies:
             result = parse_send_response(reply)
+            self._remember_budget(reply)
             if not result.accepted:
                 raise CommandRejectedError(
                     f"Cube rejected the command (duty cycle {result.duty_cycle}%, "
@@ -118,37 +168,57 @@ class MaxCubeClient:
                 )
         return result
 
-    async def _talk(self, commands: list[str]) -> tuple[list[str], list[str]]:
+    async def _run(self, action: Callable[[], Awaitable[None]]) -> None:
+        """Run an action on the open connection, connecting first if there is none."""
         async with self._lock:
-            for attempt in range(self._retries + 1):
-                try:
-                    return await self._session(commands)
-                except CubeBusyError:
-                    if attempt == self._retries:
-                        raise
-                    await asyncio.sleep(self._retry_delay * 2**attempt)
-        raise AssertionError("unreachable")
-
-    async def _session(self, commands: list[str]) -> tuple[list[str], list[str]]:
-        reader, writer = await self._connect()
-        try:
-            lines = await self._read_until(reader, "L:")
-            replies = []
-            for command in commands:
-                writer.write(command.encode() + b"\r\n")
-                await writer.drain()
-                replies.append((await self._read_until(reader, "S:"))[-1])
-            return lines, replies
-        finally:
-            writer.close()
             try:
-                await writer.wait_closed()
-            except OSError:
-                pass
+                if self._writer is not None:
+                    try:
+                        await action()
+                        return
+                    except CubeClosedError:
+                        _LOGGER.debug("Cube closed the connection, connecting again")
+                        self._drop()
+                await self._open()
+                await action()
+            except BaseException:
+                # A late answer would be mistaken for the answer to the next question.
+                self._drop()
+                raise
 
-    async def _connect(self):
+    async def _poll(self) -> None:
+        live = await self._ask("l:", "L:")
+        if live_addresses([live]) != live_addresses(self.last_lines):
+            _LOGGER.debug("The Cube knows other devices than before, reading everything again")
+            self._drop()
+            await self._open()
+            return
+        self._replace("L:", live)
+        if self._config_queue:
+            address = self._config_queue.pop(0)
+            self._replace(f"C:{address}", await self._ask(f"c:{address}", f"C:{address}"))
+            if address not in self._config_queue:
+                self._config_queue.append(address)
+
+    async def _open(self) -> None:
+        for attempt in range(self._retries + 1):
+            try:
+                await self._connect()
+                self.last_lines = await self._read_greeting()
+                break
+            except CubeBusyError:
+                self._drop()
+                if attempt == self._retries:
+                    raise
+                await asyncio.sleep(self._retry_delay * 2**attempt)
+        self.budget_at = time.monotonic()
+        paired = live_addresses(self.last_lines)
+        configs = [line[2:8].lower() for line in self.last_lines if line.startswith("C:")]
+        self._config_queue = [address for address in configs if address in paired]
+
+    async def _connect(self) -> None:
         try:
-            return await asyncio.wait_for(
+            self._reader, self._writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port), self._timeout
             )
         except ConnectionRefusedError as err:
@@ -156,18 +226,50 @@ class MaxCubeClient:
         except (TimeoutError, OSError) as err:
             raise CubeUnreachableError(f"Cannot reach the Cube: {err}") from err
 
-    async def _read_until(self, reader: asyncio.StreamReader, prefix: str) -> list[str]:
+    async def _read_greeting(self) -> list[str]:
+        try:
+            first = await self._read_until("H:")
+        except CubeClosedError as err:
+            raise CubeBusyError("Cube closed the connection right away") from err
+        return first[-1:] + await self._read_until("L:")
+
+    def _drop(self) -> None:
+        if self._writer is not None:
+            self._writer.close()
+        self._reader = self._writer = None
+
+    async def _ask(self, command: str, prefix: str) -> str:
+        try:
+            self._writer.write(command.encode() + b"\r\n")
+            await self._writer.drain()
+        except OSError as err:
+            raise CubeClosedError("Cube closed the connection") from err
+        return (await self._read_until(prefix))[-1]
+
+    async def _read_until(self, prefix: str) -> list[str]:
         lines: list[str] = []
         while True:
             try:
-                raw = await asyncio.wait_for(reader.readline(), self._timeout)
+                raw = await asyncio.wait_for(self._reader.readline(), self._timeout)
             except TimeoutError as err:
                 raise CubeUnreachableError("Cube stopped answering") from err
+            except OSError as err:
+                raise CubeClosedError("Cube closed the connection") from err
             if not raw:
-                if not lines:
-                    raise CubeBusyError("Cube closed the connection right away")
-                raise CubeUnreachableError("Cube closed the connection early")
+                raise CubeClosedError("Cube closed the connection")
             line = raw.decode().strip()
             lines.append(line)
-            if line.startswith(prefix):
+            if line.lower().startswith(prefix.lower()):
                 return lines
+
+    def _replace(self, prefix: str, new: str) -> None:
+        self.last_lines = [
+            new if line.lower().startswith(prefix.lower()) else line for line in self.last_lines
+        ]
+
+    def _remember_budget(self, reply: str) -> None:
+        duty, _, slots = reply.removeprefix("S:").split(",")
+        fields = self.last_lines[0].split(",")
+        fields[5:7] = [duty, slots]
+        self.last_lines[0] = ",".join(fields)
+        self.budget_at = time.monotonic()

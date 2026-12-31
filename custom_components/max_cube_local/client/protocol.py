@@ -29,7 +29,10 @@ def parse_lines(lines: list[str]) -> Snapshot:
         if kind == "H":
             cube = _parse_hello(body)
         elif kind == "M":
-            meta_parts.append(body.split(",", 2))
+            part = body.split(",", 2)
+            # A Cube that lost its list sends an empty M line.
+            if len(part) == 3:
+                meta_parts.append(part)
         elif kind == "C":
             config_lines.append(body)
         elif kind == "L":
@@ -49,6 +52,19 @@ def parse_lines(lines: list[str]) -> Snapshot:
         _apply_live(devices, body)
 
     return Snapshot(cube=cube, rooms=rooms, devices=devices)
+
+
+def live_addresses(lines: list[str]) -> set[str]:
+    """RF addresses of all devices that are paired, taken from the L lines."""
+    found = set()
+    for line in lines:
+        if line.startswith("L:"):
+            data = base64.b64decode(line[2:])
+            pos = 0
+            while pos < len(data):
+                found.add(data[pos + 1 : pos + 4].hex())
+                pos += 1 + data[pos]
+    return found
 
 
 def encode_until(until: datetime) -> bytes:
@@ -198,7 +214,10 @@ def _parse_meta(payload: str) -> tuple[dict[int, Room], dict[str, Device]]:
 def _apply_config(devices: dict[str, Device], body: str) -> None:
     rf_address, _, payload = body.partition(",")
     device = devices.get(rf_address.upper())
-    if device is None or device.type not in THERMOSTATS:
+    if device is None:
+        return
+    device.paired = True
+    if device.type not in THERMOSTATS:
         return
     data = base64.b64decode(payload)
     device.comfort_temp = data[18] / 2

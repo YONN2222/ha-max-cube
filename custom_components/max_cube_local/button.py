@@ -13,7 +13,13 @@ async def async_setup_entry(
     entry: MaxCubeConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([MaxCubeRestartButton(entry.runtime_data, entry.data[CONF_HOST])])
+    coordinator = entry.runtime_data
+    async_add_entities(
+        [
+            MaxCubeRestartButton(coordinator, entry.data[CONF_HOST]),
+            MaxCubeReleaseButton(coordinator),
+        ]
+    )
 
 
 class MaxCubeRestartButton(MaxCubeHubEntity, ButtonEntity):
@@ -25,4 +31,18 @@ class MaxCubeRestartButton(MaxCubeHubEntity, ButtonEntity):
         self._host = host
 
     async def async_press(self) -> None:
+        await self.coordinator.record("reboot")
+        await self.coordinator.client.close()
         await reboot_cube(self._host, self.coordinator.data.cube.serial)
+
+
+class MaxCubeReleaseButton(MaxCubeHubEntity, ButtonEntity):
+    """Hangs up for a while, because the Cube only talks to one client at a time."""
+
+    _attr_translation_key = "release"
+
+    def __init__(self, coordinator: MaxCubeCoordinator) -> None:
+        super().__init__(coordinator, "release")
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_release()

@@ -124,12 +124,12 @@ async def test_options_default_and_minimum_interval(hass):
 
     form = await hass.config_entries.options.async_init(entry.entry_id)
     schema_default = next(iter(form["data_schema"].schema)).default()
-    assert schema_default == DEFAULT_SCAN_INTERVAL == 15
+    assert schema_default == DEFAULT_SCAN_INTERVAL == 120
 
     with pytest.raises(data_entry_flow.InvalidData):
-        await hass.config_entries.options.async_configure(form["flow_id"], {CONF_SCAN_INTERVAL: 3})
+        await hass.config_entries.options.async_configure(form["flow_id"], {CONF_SCAN_INTERVAL: 10})
 
     result = await hass.config_entries.options.async_configure(
-        form["flow_id"], {CONF_SCAN_INTERVAL: 10}
+        form["flow_id"], {CONF_SCAN_INTERVAL: 60}
     )
-    assert result["data"] == {CONF_SCAN_INTERVAL: 10}
+    assert result["data"] == {CONF_SCAN_INTERVAL: 60}

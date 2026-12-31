@@ -17,25 +17,28 @@ async def test_radiator_entities(hass):
     patcher, _ = await setup_cube(hass)
     patcher.stop()
 
-    assert hass.states.get("sensor.wohnzimmer_heizung_wz_valve_position").state == "14"
-    assert hass.states.get("binary_sensor.wohnzimmer_heizung_wz_battery").state == "off"
-    assert hass.states.get("binary_sensor.wohnzimmer_heizung_wz_link_problem").state == "off"
+    assert hass.states.get("sensor.wohnzimmer_wohnzimmer_heizung_wz_valve_position").state == "14"
+    assert hass.states.get("binary_sensor.wohnzimmer_wohnzimmer_heizung_wz_battery").state == "off"
+    assert (
+        hass.states.get("binary_sensor.wohnzimmer_wohnzimmer_heizung_wz_link_problem").state
+        == "off"
+    )
 
 
 async def test_wall_thermostat_gets_temperature_sensor(hass):
     patcher, _ = await setup_cube(hass, fill_in)
     patcher.stop()
 
-    assert hass.states.get("sensor.wohnzimmer_wand_wz_temperature").state == "21.5"
-    assert hass.states.get("sensor.wohnzimmer_wand_wz_valve_position") is None
+    assert hass.states.get("sensor.wohnzimmer_wohnzimmer_wand_wz_temperature").state == "21.5"
+    assert hass.states.get("sensor.wohnzimmer_wohnzimmer_wand_wz_valve_position") is None
 
 
 async def test_shutter_contact_entities(hass):
     patcher, _ = await setup_cube(hass, fill_in)
     patcher.stop()
 
-    assert hass.states.get("binary_sensor.fenster_bad_window").state == "on"
-    assert hass.states.get("binary_sensor.fenster_bad_battery").state == "off"
+    assert hass.states.get("binary_sensor.bad_fenster_bad_window").state == "on"
+    assert hass.states.get("binary_sensor.bad_fenster_bad_battery").state == "off"
 
 
 async def test_eco_button_entities(hass):
@@ -65,8 +68,11 @@ async def test_device_missing_after_update_becomes_unavailable(hass):
     await hass.async_block_till_done()
     patcher.stop()
 
-    assert hass.states.get("sensor.wohnzimmer_heizung_wz_valve_position").state == "unavailable"
-    assert hass.states.get("climate.wohnzimmer_heizung_wz").state == "unavailable"
+    assert (
+        hass.states.get("sensor.wohnzimmer_wohnzimmer_heizung_wz_valve_position").state
+        == "unavailable"
+    )
+    assert hass.states.get("climate.wohnzimmer_wohnzimmer_heizung_wz").state == "unavailable"
 
 
 async def test_device_names_start_with_the_room(hass):

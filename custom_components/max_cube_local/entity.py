@@ -54,8 +54,8 @@ class MaxCubeEntity(CoordinatorEntity[MaxCubeCoordinator]):
             model=MODELS.get(device.type),
             serial_number=device.serial,
             suggested_area=room.name if room else None,
+            **_via_cube(coordinator),
         )
-        self._attr_device_info.update(_via_cube(coordinator))
 
     @property
     def device(self) -> Device | None:
@@ -63,7 +63,7 @@ class MaxCubeEntity(CoordinatorEntity[MaxCubeCoordinator]):
 
     @property
     def available(self) -> bool:
-        return super().available and self.device is not None
+        return super().available and self.device is not None and self.device.paired
 
 
 class MaxCubeHubEntity(CoordinatorEntity[MaxCubeCoordinator]):

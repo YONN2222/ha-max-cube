@@ -6,7 +6,7 @@ from custom_components.max_cube_local.client.client import MaxCubeClient
 from custom_components.max_cube_local.client.models import SendResult
 from tests.helpers import setup_cube
 
-PREFIX = "number.wohnzimmer_heizung_wz_"
+PREFIX = "number.wohnzimmer_wohnzimmer_heizung_wz_"
 
 
 @pytest.fixture

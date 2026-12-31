@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
@@ -27,7 +28,8 @@ def snapshot():
 
 
 @pytest.fixture
-def entry(hass):
+def entry(hass, tmp_path):
+    hass.config.config_dir = str(tmp_path)
     entry = MockConfigEntry(domain=DOMAIN, unique_id="KEQ0523864", data={CONF_HOST: "192.168.1.50"})
     entry.add_to_hass(hass)
     return entry
@@ -43,15 +45,15 @@ async def test_setup_stores_coordinator_with_snapshot(hass, entry, snapshot):
 
     coordinator = entry.runtime_data
     assert coordinator.data.cube.serial == "KEQ0523864"
-    assert coordinator.update_interval == timedelta(seconds=15)
+    assert coordinator.update_interval == timedelta(seconds=120)
 
 
 async def test_interval_comes_from_options(hass, entry, snapshot):
-    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 30})
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 45})
     with fetch(return_value=snapshot):
         await hass.config_entries.async_setup(entry.entry_id)
 
-    assert entry.runtime_data.update_interval == timedelta(seconds=30)
+    assert entry.runtime_data.update_interval == timedelta(seconds=45)
 
 
 @pytest.mark.parametrize("error", [CubeBusyError("busy"), CubeUnreachableError("down")])
@@ -88,7 +90,7 @@ async def test_set_temperature_sends_command_and_updates_state_right_away(hass, 
         with patch.object(MaxCubeClient, "set_temperature", sender):
             await coordinator.async_set_temperature("1A7E42", 1, 19.5, Mode.MANUAL)
 
-    sender.assert_awaited_once_with("1A7E42", 1, 19.5, Mode.MANUAL)
+    sender.assert_awaited_once_with("1A7E42", 1, 19.5, Mode.MANUAL, None)
     device = coordinator.data.devices["1A7E42"]
     assert (device.target_temp, device.mode) == (19.5, Mode.MANUAL)
     # A refresh right after the command would still show the old value.
@@ -181,3 +183,93 @@ async def test_a_new_setpoint_in_auto_mode_stays_shown_until_the_cube_confirms(h
         # The Cube still reports the old setpoint: our value stays.
         await coordinator.async_refresh()
         assert coordinator.data.devices["1A7E42"].target_temp == 22.0
+
+
+async def test_short_interval_of_an_old_version_is_raised(hass, entry, snapshot):
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 5})
+    with fetch(return_value=snapshot):
+        await hass.config_entries.async_setup(entry.entry_id)
+
+    assert entry.runtime_data.update_interval == timedelta(seconds=30)
+
+
+async def test_a_struggling_cube_is_asked_less_often(hass, entry, snapshot):
+    with fetch(return_value=snapshot):
+        await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+
+    minutes = []
+    with fetch(side_effect=CubeUnreachableError("down")):
+        for _ in range(5):
+            await coordinator.async_refresh()
+            minutes.append(coordinator.update_interval.total_seconds() / 60)
+    assert minutes == [2, 4, 8, 15, 15]
+
+    with fetch(return_value=snapshot):
+        await coordinator.async_refresh()
+    assert coordinator.update_interval == timedelta(minutes=2)
+
+
+async def test_release_leaves_the_cube_alone(hass, entry, snapshot):
+    with fetch(return_value=snapshot) as fetch_mock:
+        await hass.config_entries.async_setup(entry.entry_id)
+        coordinator = entry.runtime_data
+        await coordinator.async_release()
+        await coordinator.async_refresh()
+        assert fetch_mock.await_count == 1
+        assert coordinator.last_update_success is True
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_temperature("1A7E42", 1, 19.5, Mode.MANUAL)
+
+        coordinator._released_until = 0
+        await coordinator.async_refresh()
+        assert fetch_mock.await_count == 2
+
+
+@pytest.fixture
+async def real_entry(hass, entry, fake_cube):
+    """An entry that talks to the fake Cube over the network."""
+    with (
+        patch("custom_components.max_cube_local.client.client.DEFAULT_PORT", fake_cube.port),
+        patch.object(MaxCubeClient.__init__, "__defaults__", (fake_cube.port, 0.3, 2, 0.01)),
+    ):
+        hass.config_entries.async_update_entry(entry, data={CONF_HOST: "127.0.0.1"})
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        yield entry
+        await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_unload_hangs_up(hass, real_entry, fake_cube):
+    assert fake_cube.active == 1
+    await hass.config_entries.async_unload(real_entry.entry_id)
+    await hass.async_block_till_done()
+    await asyncio.sleep(0.05)
+    assert fake_cube.active == 0
+
+
+async def test_lost_list_is_written_back(hass, real_entry, fake_cube):
+    good = fake_cube.lines
+    fake_cube.lines = [good[0], "M:", *good[2:]]
+    fake_cube.hang_up()
+    await asyncio.sleep(0.05)
+
+    await real_entry.runtime_data.async_refresh()
+
+    assert any(command.startswith("m:00,") for command in fake_cube.received)
+    assert real_entry.runtime_data.data.devices["1A7E42"].name == "Heizung WZ"
+
+
+async def test_lost_pairing_makes_devices_unavailable_and_keeps_the_settings(
+    hass, real_entry, fake_cube
+):
+    recorder = real_entry.runtime_data.recorder
+    assert hass.states.get("sensor.max_cube_keq0523864_paired_devices").state == "4"
+    fake_cube.lines = [*fake_cube.lines[:3], "L:"]
+
+    await real_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.max_cube_keq0523864_paired_devices").state == "0"
+    assert {state.state for state in hass.states.async_all("climate")} == {"unavailable"}
+    with open(recorder.state_path + ".before_loss", encoding="utf-8") as file:
+        assert "C:1A7E42" in file.read()

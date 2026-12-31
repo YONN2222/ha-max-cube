@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .client.models import CubeInfo, Device, DeviceType
+from .client.models import Device, DeviceType, Snapshot
 from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
 from .entity import MaxCubeEntity, MaxCubeHubEntity
 
@@ -25,7 +25,7 @@ class DeviceSensorDescription(SensorEntityDescription):
 
 @dataclass(frozen=True, kw_only=True)
 class CubeSensorDescription(SensorEntityDescription):
-    value: Callable[[CubeInfo], StateType]
+    value: Callable[[Snapshot], StateType]
 
 
 DEVICE_SENSORS = (
@@ -52,7 +52,7 @@ CUBE_SENSORS = (
         key="firmware",
         translation_key="firmware",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda cube: cube.firmware,
+        value=lambda snapshot: snapshot.cube.firmware,
     ),
     CubeSensorDescription(
         key="duty_cycle",
@@ -60,14 +60,21 @@ CUBE_SENSORS = (
         entity_category=EntityCategory.DIAGNOSTIC,
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value=lambda cube: cube.duty_cycle,
+        value=lambda snapshot: snapshot.cube.duty_cycle,
     ),
     CubeSensorDescription(
         key="free_slots",
         translation_key="free_slots",
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.MEASUREMENT,
-        value=lambda cube: cube.free_slots,
+        value=lambda snapshot: snapshot.cube.free_slots,
+    ),
+    CubeSensorDescription(
+        key="paired_devices",
+        translation_key="paired_devices",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda snapshot: sum(device.paired for device in snapshot.devices.values()),
     ),
 )
 
@@ -114,4 +121,4 @@ class MaxCubeHubSensor(MaxCubeHubEntity, SensorEntity):
 
     @property
     def native_value(self) -> StateType:
-        return self.entity_description.value(self.coordinator.data.cube)
+        return self.entity_description.value(self.coordinator.data)

@@ -8,7 +8,7 @@ from custom_components.max_cube_local.client.client import MaxCubeClient
 from custom_components.max_cube_local.client.models import Mode, SendResult
 from tests.helpers import setup_cube as _setup_cube
 
-HEATER = "climate.wohnzimmer_heizung_wz"
+HEATER = "climate.wohnzimmer_wohnzimmer_heizung_wz"
 
 
 async def setup_cube(hass, mutate=None):
@@ -57,7 +57,7 @@ async def test_climate_only_for_thermostats(hass):
     patcher = await setup_cube(hass)
     patcher.stop()
 
-    assert hass.states.get("climate.wohnzimmer_wand_wz") is not None
+    assert hass.states.get("climate.wohnzimmer_wohnzimmer_wand_wz") is not None
     assert hass.states.get("climate.fenster_bad") is None
     assert hass.states.get("climate.eco_taster") is None
 
@@ -86,7 +86,7 @@ async def test_set_temperature_uses_manual_mode(hass, sender):
     )
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, 19.5, Mode.MANUAL)
+    sender.assert_awaited_once_with("1A7E42", 1, 19.5, Mode.MANUAL, None)
 
 
 @pytest.mark.parametrize(
@@ -100,7 +100,7 @@ async def test_set_hvac_mode(hass, sender, hvac, expected):
     )
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, *expected)
+    sender.assert_awaited_once_with("1A7E42", 1, *expected, None)
 
 
 @pytest.mark.parametrize(
@@ -114,7 +114,7 @@ async def test_set_preset_mode(hass, sender, preset, expected):
     )
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, *expected)
+    sender.assert_awaited_once_with("1A7E42", 1, *expected, None)
 
 
 async def test_link_error_makes_entity_unavailable(hass):
@@ -156,7 +156,7 @@ async def test_hvac_action_follows_valve(hass, valve, mode, target, action):
 
 async def test_wall_thermostat_action_uses_radiators_in_its_room(hass):
     patcher = await setup_cube(hass, set_valve(40))
-    state = hass.states.get("climate.wohnzimmer_wand_wz")
+    state = hass.states.get("climate.wohnzimmer_wohnzimmer_wand_wz")
     patcher.stop()
 
     assert state.attributes["hvac_action"] == "heating"
@@ -172,7 +172,7 @@ async def test_preset_on_sets_the_on_temperature(hass, sender):
     )
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, 30.5, Mode.MANUAL)
+    sender.assert_awaited_once_with("1A7E42", 1, 30.5, Mode.MANUAL, None)
 
 
 async def test_on_temperature_is_reported_as_preset_on(hass):
@@ -191,7 +191,7 @@ async def test_changing_the_temperature_in_auto_mode_stays_in_auto(hass, sender)
     state = hass.states.get(HEATER)
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, 22.0, Mode.AUTO)
+    sender.assert_awaited_once_with("1A7E42", 1, 22.0, Mode.AUTO, None)
     assert (state.state, state.attributes["temperature"]) == ("auto", 22.0)
 
 
@@ -202,7 +202,7 @@ async def test_changing_the_temperature_in_boost_switches_to_manual(hass, sender
     )
     patcher.stop()
 
-    sender.assert_awaited_once_with("1A7E42", 1, 21.0, Mode.MANUAL)
+    sender.assert_awaited_once_with("1A7E42", 1, 21.0, Mode.MANUAL, None)
 
 
 async def test_temperature_range_comes_from_the_device(hass):
