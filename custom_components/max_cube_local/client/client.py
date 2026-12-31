@@ -40,11 +40,13 @@ class CommandRejectedError(MaxCubeError):
 
 
 class MaxCubeClient:
-    """Talks to the Cube over one connection that stays open.
+    """Talks to the Cube, which only serves one TCP client at a time.
 
-    On every new connection the Cube sends everything it knows, and some Cubes crash or
-    lose their devices when that happens all the time. So we connect once and then only
-    ask for small parts: the live values, plus the settings of one device per poll.
+    Normally every call connects and hangs up again, so the MAX! app stays usable. On every
+    new connection the Cube sends everything it knows, so call rarely.
+
+    With keep_open there is one connection that stays, and a poll only asks for small parts:
+    the live values, plus the settings of one device. That locks the MAX! app out.
     """
 
     def __init__(
@@ -54,8 +56,10 @@ class MaxCubeClient:
         timeout: float = 5.0,
         retries: int = 2,
         retry_delay: float = 0.5,
+        keep_open: bool = False,
     ) -> None:
         self.host = host
+        self._keep_open = keep_open
         self.port = port
         self._timeout = timeout
         self._retries = retries
@@ -78,9 +82,7 @@ class MaxCubeClient:
 
     async def close(self) -> None:
         async with self._lock:
-            if self._writer is not None:
-                self._writer.write(b"q:\r\n")
-            self._drop()
+            self._hang_up()
 
     async def write_list(self, meta_lines: list[str]) -> None:
         """Write the room and device list back, given as the M lines the Cube once sent."""
@@ -170,6 +172,8 @@ class MaxCubeClient:
 
     async def _run(self, action: Callable[[], Awaitable[None]]) -> None:
         """Run an action on the open connection, connecting first if there is none."""
+        # Connecting already tells us everything a poll would ask for.
+        only_poll = action == self._poll
         async with self._lock:
             try:
                 if self._writer is not None:
@@ -180,7 +184,10 @@ class MaxCubeClient:
                         _LOGGER.debug("Cube closed the connection, connecting again")
                         self._drop()
                 await self._open()
-                await action()
+                if not only_poll:
+                    await action()
+                if not self._keep_open:
+                    self._hang_up()
             except BaseException:
                 # A late answer would be mistaken for the answer to the next question.
                 self._drop()
@@ -232,6 +239,11 @@ class MaxCubeClient:
         except CubeClosedError as err:
             raise CubeBusyError("Cube closed the connection right away") from err
         return first[-1:] + await self._read_until("L:")
+
+    def _hang_up(self) -> None:
+        if self._writer is not None:
+            self._writer.write(b"q:\r\n")
+        self._drop()
 
     def _drop(self) -> None:
         if self._writer is not None:

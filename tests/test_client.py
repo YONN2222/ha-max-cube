@@ -17,9 +17,25 @@ ADDRESSES = live_addresses([REAL_L])
 
 @pytest.fixture
 async def client(fake_cube):
-    client = MaxCubeClient("127.0.0.1", fake_cube.port, timeout=0.3, retry_delay=0.01)
+    client = MaxCubeClient(
+        "127.0.0.1", fake_cube.port, timeout=0.3, retry_delay=0.01, keep_open=True
+    )
     yield client
     await client.close()
+
+
+async def test_without_keep_open_every_call_hangs_up(fake_cube):
+    client = MaxCubeClient("127.0.0.1", fake_cube.port, timeout=0.3)
+
+    for _ in range(2):
+        assert (await client.fetch()).devices["1A7E42"].target_temp == 20.0
+        await asyncio.sleep(0.05)
+        assert fake_cube.active == 0
+    await client.set_temperature("1A7EA8", 12, 18.0, Mode.MANUAL)
+    await asyncio.sleep(0.05)
+
+    assert (fake_cube.connections, fake_cube.active) == (3, 0)
+    assert fake_cube.received == ["q:", "q:", "s:AARAAAAAGn6oDGQ=", "q:"]
 
 
 async def test_close_frees_the_cube(fake_cube, client):
@@ -37,11 +53,10 @@ async def test_polls_share_one_connection_and_ask_for_one_device_each(fake_cube,
         await client.fetch()
 
     assert fake_cube.connections == 1
-    assert fake_cube.received == ["l:", "c:1a7e42", "l:", "c:1a7ea8", "l:", "c:1a7e42"]
+    assert fake_cube.received == ["l:", "c:1a7e42", "l:", "c:1a7ea8"]
 
 
 async def test_new_live_values_and_settings_reach_the_snapshot(fake_cube, client):
-    await client.fetch()
     await client.fetch()
     fake_cube.lines = [
         l_line(*(l_entry(rf, 0x12, 0x19, target=33) for rf in sorted(ADDRESSES)))
@@ -66,7 +81,7 @@ async def test_changed_settings_are_read_first(fake_cube, client):
         await client.fetch()
 
     configs = [command for command in fake_cube.received if command.startswith("c:")]
-    assert configs == ["c:1a7ea8"] * 3 + ["c:1a7ea8"]
+    assert configs == ["c:1a7ea8"] * 3 + ["c:1a7e42"]
 
 
 async def test_reads_everything_again_when_devices_disappear(fake_cube, client):

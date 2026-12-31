@@ -18,13 +18,21 @@ from .client.client import (
 )
 from .client.models import Mode, Snapshot
 from .client.protocol import live_addresses, parse_lines
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, MIN_SCAN_INTERVAL
+from .const import (
+    CONF_LIVE_MODE,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    LIVE_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
+)
 from .recorder import Recorder
 
 _LOGGER = logging.getLogger(__name__)
 
 # Seconds to wait before each extra poll after a command to auto or boost mode.
-FOLLOW_UP_DELAYS = (10, 30)
+FOLLOW_UP_DELAYS = (30,)
+# How many polls in a row the MAX! app may occupy the Cube before our values count as old.
+BUSY_POLLS = 2
 # How long we wait for the Cube to report a setpoint we just sent.
 PENDING_SECONDS = 60
 # A Cube that does not answer is often restarting. Ask less and less often, up to this.
@@ -43,6 +51,8 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
         seconds = max(
             entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL), MIN_SCAN_INTERVAL
         )
+        if entry.options.get(CONF_LIVE_MODE):
+            seconds = LIVE_SCAN_INTERVAL
         super().__init__(
             hass,
             _LOGGER,
@@ -70,6 +80,8 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
                 snapshot = await self._restore_list(snapshot)
         except (CubeBusyError, CubeUnreachableError) as err:
             await self._poll_failed(str(err))
+            if isinstance(err, CubeBusyError) and self.data and self._failures <= BUSY_POLLS:
+                return self.data
             raise UpdateFailed(str(err)) from err
         except (ValueError, IndexError) as err:
             await self._poll_failed(f"parse: {err}")

@@ -4,7 +4,7 @@
 
   <h1>MAX! Cube Local</h1>
 
-  <p><strong>Home Assistant for your eQ-3 MAX! thermostats, gentle to an old Cube.</strong></p>
+  <p><strong>Home Assistant for your eQ-3 MAX! thermostats, without locking out the MAX! app.</strong></p>
 
   <p>
     <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
@@ -16,15 +16,20 @@
 
 <br />
 
-> MAX! Cube Local is a small, open-source Home Assistant integration for the eQ-3 MAX! Cube. It talks to the Cube over your local network, no cloud and no account.
+> MAX! Cube Local is a small, open-source Home Assistant integration for the eQ-3 MAX! Cube. It talks to the Cube over your local network, no cloud, no account, and the official MAX! app keeps working next to it.
 
 ## 1. Overview
 
-On every new connection the MAX! Cube sends everything it knows about all devices. Many users report that a Cube that gets connected to all the time crashes, or forgets its rooms and devices.
+The MAX! Cube only talks to one client at a time. An integration that keeps its connection open blocks the MAX! app for as long as Home Assistant runs. So you can choose between two modes:
 
-This integration connects once and keeps that connection open. Every 2 minutes it asks for the live values of all devices, a message of a few hundred bytes, and for the settings of one single device. The next poll reads the next device. When the Cube stops answering, it is left alone for longer and longer, up to 15 minutes.
+| Mode | How it works | New values | MAX! app |
+|------|--------------|------------|----------|
+| App mode (default) | connects, reads everything, hangs up | every 5 minutes, can be changed | keeps working |
+| Live mode | one open connection, small questions | every 30 seconds | only after pressing **Free for the MAX! app**, for 10 minutes |
 
-The Cube only talks to one client at a time, so the MAX! app cannot connect while Home Assistant does. Press the button **Free for the MAX! app** to hang up for 10 minutes.
+On every new connection the Cube sends everything it knows about all devices, and many users report that a Cube that gets connected to all the time crashes, or forgets its rooms and devices. That is why the app mode waits so long between two polls. In live mode the Cube only sends the live values and the settings of one device per poll.
+
+When the app is connected during a poll, the last values stay visible. When the Cube stops answering, it is left alone for longer and longer, up to 15 minutes.
 
 ## 2. Features
 
@@ -38,7 +43,7 @@ The Cube only talks to one client at a time, so the MAX! app cannot connect whil
 - **Notices lost devices**: a sensor counts the paired devices. Devices that are no longer paired become unavailable, and their last settings are kept in `max_cube_state.json.before_loss` in your config folder.
 - **Repairs a lost device list**: when the Cube forgets only the names and rooms, the saved list is written back.
 - **Extra sensors**: valve position, battery, link problems, and diagnostics for the Cube itself (firmware, radio duty cycle).
-- **Gentle polling**: one open connection and small questions instead of everything at once.
+- **App mode and live mode**: keep the MAX! app usable, or get new values every 30 seconds.
 - **Set up in the UI**: enter the IP address of your Cube, or let Home Assistant try to find it.
 - **Careful with your Cube**: it never pairs or unpairs a device, and it only writes rooms to repair a lost list.
 - **Local only**: no cloud, no tracking, no data leaves your network.
@@ -63,7 +68,7 @@ Copy `custom_components/max_cube_local` into the `custom_components` folder of y
 3. Pick the Cube it found, or type its IP address.
 4. Your thermostats show up as devices, sorted into the rooms from the MAX! app.
 
-You can change the update interval under the integration's **Configure** button. The default is 120 seconds, the minimum is 30.
+You can change the update interval and turn on the live mode under the integration's **Configure** button. The default is 300 seconds, the minimum is 60.
 
 ## 5. Development
 
@@ -84,7 +89,7 @@ ruff check .
 | Component   | Stack                                                                    |
 |-------------|--------------------------------------------------------------------------|
 | Integration | Python, Home Assistant custom integration, `DataUpdateCoordinator`       |
-| Cube client | `asyncio` TCP client, one connection that stays open                      |
+| Cube client | `asyncio` TCP client, one short connection per update or command         |
 | Discovery   | UDP broadcast on port 23272                                              |
 | Tests       | pytest with a fake Cube server, `pytest-homeassistant-custom-component`  |
 
@@ -94,7 +99,7 @@ ruff check .
 ha-max-cube/
 ├── custom_components/max_cube_local/
 │   ├── client/
-│   │   ├── client.py        # async Cube client, one open connection
+│   │   ├── client.py        # async Cube client, short or open connection
 │   │   ├── protocol.py      # parses H, M, C, L and S messages, builds commands
 │   │   ├── discovery.py     # finds Cubes on the network
 │   │   └── models.py        # devices, rooms and the Cube state
@@ -118,7 +123,7 @@ ha-max-cube/
 
 - Radiator thermostats only report their measured temperature when the valve moves, so that value can be a while old. That is how the hardware works, not something this integration can change. Wall thermostats report regularly.
 - The Cube is allowed to send only a limited number of radio commands per hour. If it refuses a command, Home Assistant shows an error instead of pretending it worked.
-- The Cube only reports its radio duty cycle and free command slots on connecting and after a command. After an hour without news both sensors are unknown.
+- In live mode the Cube only reports its radio duty cycle and free command slots on connecting and after a command. After an hour without news both sensors are unknown.
 - Rooms and pairing stay in the MAX! app.
 - A new weekly program or new temperature settings travel over radio, so a thermostat can take a few minutes to show them.
 

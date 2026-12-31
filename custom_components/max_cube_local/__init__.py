@@ -3,12 +3,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from .client.client import MaxCubeClient
-from .const import DOMAIN, PLATFORMS
+from .const import CONF_LIVE_MODE, DOMAIN, PLATFORMS
 from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MaxCubeConfigEntry) -> bool:
-    client = MaxCubeClient(entry.data[CONF_HOST])
+    client = MaxCubeClient(
+        entry.data[CONF_HOST], keep_open=entry.options.get(CONF_LIVE_MODE, False)
+    )
     # Also runs when the setup fails, an open connection would lock everybody out.
     entry.async_on_unload(client.close)
     coordinator = MaxCubeCoordinator(hass, entry, client)

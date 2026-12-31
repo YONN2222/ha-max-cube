@@ -4,6 +4,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .client.discovery import reboot_cube
+from .const import CONF_LIVE_MODE
 from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
 from .entity import MaxCubeHubEntity
 
@@ -14,12 +15,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(
-        [
-            MaxCubeRestartButton(coordinator, entry.data[CONF_HOST]),
-            MaxCubeReleaseButton(coordinator),
-        ]
-    )
+    entities: list[ButtonEntity] = [MaxCubeRestartButton(coordinator, entry.data[CONF_HOST])]
+    if entry.options.get(CONF_LIVE_MODE):
+        entities.append(MaxCubeReleaseButton(coordinator))
+    async_add_entities(entities)
 
 
 class MaxCubeRestartButton(MaxCubeHubEntity, ButtonEntity):

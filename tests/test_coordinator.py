@@ -18,7 +18,7 @@ from custom_components.max_cube_local.client.client import (
 )
 from custom_components.max_cube_local.client.models import Mode, SendResult
 from custom_components.max_cube_local.client.protocol import parse_lines
-from custom_components.max_cube_local.const import CONF_SCAN_INTERVAL, DOMAIN
+from custom_components.max_cube_local.const import CONF_LIVE_MODE, CONF_SCAN_INTERVAL, DOMAIN
 from tests.fake_cube import CANNED_LINES
 
 
@@ -45,15 +45,15 @@ async def test_setup_stores_coordinator_with_snapshot(hass, entry, snapshot):
 
     coordinator = entry.runtime_data
     assert coordinator.data.cube.serial == "KEQ0523864"
-    assert coordinator.update_interval == timedelta(seconds=120)
+    assert coordinator.update_interval == timedelta(seconds=300)
 
 
 async def test_interval_comes_from_options(hass, entry, snapshot):
-    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 45})
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 90})
     with fetch(return_value=snapshot):
         await hass.config_entries.async_setup(entry.entry_id)
 
-    assert entry.runtime_data.update_interval == timedelta(seconds=45)
+    assert entry.runtime_data.update_interval == timedelta(seconds=90)
 
 
 @pytest.mark.parametrize("error", [CubeBusyError("busy"), CubeUnreachableError("down")])
@@ -190,7 +190,7 @@ async def test_short_interval_of_an_old_version_is_raised(hass, entry, snapshot)
     with fetch(return_value=snapshot):
         await hass.config_entries.async_setup(entry.entry_id)
 
-    assert entry.runtime_data.update_interval == timedelta(seconds=30)
+    assert entry.runtime_data.update_interval == timedelta(seconds=60)
 
 
 async def test_a_struggling_cube_is_asked_less_often(hass, entry, snapshot):
@@ -203,11 +203,11 @@ async def test_a_struggling_cube_is_asked_less_often(hass, entry, snapshot):
         for _ in range(5):
             await coordinator.async_refresh()
             minutes.append(coordinator.update_interval.total_seconds() / 60)
-    assert minutes == [2, 4, 8, 15, 15]
+    assert minutes == [5, 10, 15, 15, 15]
 
     with fetch(return_value=snapshot):
         await coordinator.async_refresh()
-    assert coordinator.update_interval == timedelta(minutes=2)
+    assert coordinator.update_interval == timedelta(minutes=5)
 
 
 async def test_release_leaves_the_cube_alone(hass, entry, snapshot):
@@ -231,7 +231,7 @@ async def real_entry(hass, entry, fake_cube):
     """An entry that talks to the fake Cube over the network."""
     with (
         patch("custom_components.max_cube_local.client.client.DEFAULT_PORT", fake_cube.port),
-        patch.object(MaxCubeClient.__init__, "__defaults__", (fake_cube.port, 0.3, 2, 0.01)),
+        patch.object(MaxCubeClient.__init__, "__defaults__", (fake_cube.port, 0.3, 2, 0.01, False)),
     ):
         hass.config_entries.async_update_entry(entry, data={CONF_HOST: "127.0.0.1"})
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -239,8 +239,11 @@ async def real_entry(hass, entry, fake_cube):
         await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_unload_hangs_up(hass, real_entry, fake_cube):
+async def test_unload_hangs_up_an_open_connection(hass, real_entry, fake_cube):
+    hass.config_entries.async_update_entry(real_entry, options={CONF_LIVE_MODE: True})
+    await hass.config_entries.async_reload(real_entry.entry_id)
     assert fake_cube.active == 1
+    assert real_entry.runtime_data.update_interval == timedelta(seconds=30)
     await hass.config_entries.async_unload(real_entry.entry_id)
     await hass.async_block_till_done()
     await asyncio.sleep(0.05)
@@ -273,3 +276,18 @@ async def test_lost_pairing_makes_devices_unavailable_and_keeps_the_settings(
     assert {state.state for state in hass.states.async_all("climate")} == {"unavailable"}
     with open(recorder.state_path + ".before_loss", encoding="utf-8") as file:
         assert "C:1A7E42" in file.read()
+
+
+async def test_values_stay_while_the_app_uses_the_cube(hass, entry, snapshot):
+    with fetch(return_value=snapshot):
+        await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+
+    with fetch(side_effect=CubeBusyError("busy")):
+        results = []
+        for _ in range(3):
+            await coordinator.async_refresh()
+            results.append(coordinator.last_update_success)
+
+    assert results == [True, True, False]
+    assert coordinator.data is snapshot

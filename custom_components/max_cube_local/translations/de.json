@@ -30,10 +30,12 @@
       "init": {
         "title": "MAX! Cube Optionen",
         "data": {
-          "scan_interval": "Abfrageintervall (Sekunden)"
+          "scan_interval": "Abfrageintervall (Sekunden)",
+          "live_mode": "Live-Modus"
         },
         "data_description": {
-          "scan_interval": "Wie oft der Cube nach neuen Werten gefragt wird, mindestens 30 Sekunden."
+          "scan_interval": "Wie oft der Cube nach neuen Werten gefragt wird, mindestens 60 Sekunden. Gilt nicht im Live-Modus.",
+          "live_mode": "Neue Werte alle 30 Sekunden über eine offene Verbindung. Sperrt die MAX! App aus."
         }
       }
     }

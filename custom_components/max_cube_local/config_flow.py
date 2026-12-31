@@ -10,7 +10,13 @@ from homeassistant.core import callback
 
 from .client.client import CubeBusyError, CubeUnreachableError, MaxCubeClient
 from .client.discovery import discover
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, MIN_SCAN_INTERVAL
+from .const import (
+    CONF_LIVE_MODE,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MIN_SCAN_INTERVAL,
+)
 
 
 async def probe_cube(host: str) -> tuple[str | None, str | None]:
@@ -95,7 +101,10 @@ class MaxCubeOptionsFlow(OptionsFlowWithReload):
             {
                 vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(
                     vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL)
-                )
+                ),
+                vol.Required(
+                    CONF_LIVE_MODE, default=self.config_entry.options.get(CONF_LIVE_MODE, False)
+                ): bool,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

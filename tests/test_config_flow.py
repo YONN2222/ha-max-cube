@@ -13,6 +13,7 @@ from custom_components.max_cube_local.client.client import (
 from custom_components.max_cube_local.client.discovery import DiscoveredCube
 from custom_components.max_cube_local.client.protocol import parse_lines
 from custom_components.max_cube_local.const import (
+    CONF_LIVE_MODE,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -124,7 +125,7 @@ async def test_options_default_and_minimum_interval(hass):
 
     form = await hass.config_entries.options.async_init(entry.entry_id)
     schema_default = next(iter(form["data_schema"].schema)).default()
-    assert schema_default == DEFAULT_SCAN_INTERVAL == 120
+    assert schema_default == DEFAULT_SCAN_INTERVAL == 300
 
     with pytest.raises(data_entry_flow.InvalidData):
         await hass.config_entries.options.async_configure(form["flow_id"], {CONF_SCAN_INTERVAL: 10})
@@ -132,4 +133,4 @@ async def test_options_default_and_minimum_interval(hass):
     result = await hass.config_entries.options.async_configure(
         form["flow_id"], {CONF_SCAN_INTERVAL: 60}
     )
-    assert result["data"] == {CONF_SCAN_INTERVAL: 60}
+    assert result["data"] == {CONF_SCAN_INTERVAL: 60, CONF_LIVE_MODE: False}
