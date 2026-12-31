@@ -166,6 +166,7 @@ async def test_update_failed_type(hass, entry, snapshot):
         await hass.config_entries.async_setup(entry.entry_id)
     coordinator = entry.runtime_data
 
+    coordinator._failures = 2
     with fetch(side_effect=CubeUnreachableError("down")), pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
 
@@ -278,12 +279,13 @@ async def test_lost_pairing_makes_devices_unavailable_and_keeps_the_settings(
         assert "C:1A7E42" in file.read()
 
 
-async def test_values_stay_while_the_app_uses_the_cube(hass, entry, snapshot):
+@pytest.mark.parametrize("error", [CubeBusyError("busy"), CubeUnreachableError("silent")])
+async def test_values_stay_while_the_app_uses_the_cube(hass, entry, snapshot, error):
     with fetch(return_value=snapshot):
         await hass.config_entries.async_setup(entry.entry_id)
     coordinator = entry.runtime_data
 
-    with fetch(side_effect=CubeBusyError("busy")):
+    with fetch(side_effect=error):
         results = []
         for _ in range(3):
             await coordinator.async_refresh()

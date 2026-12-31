@@ -4,7 +4,6 @@ from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
 from homeassistant.components.button import SERVICE_PRESS
 from homeassistant.const import ATTR_ENTITY_ID
 
-from custom_components.max_cube_local.const import CONF_LIVE_MODE
 from tests.helpers import setup_cube
 
 
@@ -26,7 +25,7 @@ async def test_restart_button_reboots_the_cube(hass):
 
 
 async def test_release_button_hangs_up(hass):
-    patcher, entry = await setup_cube(hass, options={CONF_LIVE_MODE: True})
+    patcher, entry = await setup_cube(hass)
 
     with patch.object(entry.runtime_data.client, "close", AsyncMock()) as close:
         await hass.services.async_call(

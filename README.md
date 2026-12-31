@@ -29,7 +29,7 @@ The MAX! Cube only talks to one client at a time. An integration that keeps its 
 
 On every new connection the Cube sends everything it knows about all devices, and many users report that a Cube that gets connected to all the time crashes, or forgets its rooms and devices. That is why the app mode waits so long between two polls. In live mode the Cube only sends the live values and the settings of one device per poll.
 
-When the app is connected during a poll, the last values stay visible. When the Cube stops answering, it is left alone for longer and longer, up to 15 minutes.
+The button also works in app mode, it then pauses the polls. When the app is connected during a poll, the last values stay visible. When the Cube stops answering, it is left alone for longer and longer, up to 15 minutes.
 
 ## 2. Features
 

@@ -4,7 +4,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .client.discovery import reboot_cube
-from .const import CONF_LIVE_MODE
 from .coordinator import MaxCubeConfigEntry, MaxCubeCoordinator
 from .entity import MaxCubeHubEntity
 
@@ -15,10 +14,12 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    entities: list[ButtonEntity] = [MaxCubeRestartButton(coordinator, entry.data[CONF_HOST])]
-    if entry.options.get(CONF_LIVE_MODE):
-        entities.append(MaxCubeReleaseButton(coordinator))
-    async_add_entities(entities)
+    async_add_entities(
+        [
+            MaxCubeRestartButton(coordinator, entry.data[CONF_HOST]),
+            MaxCubeReleaseButton(coordinator),
+        ]
+    )
 
 
 class MaxCubeRestartButton(MaxCubeHubEntity, ButtonEntity):
@@ -36,7 +37,7 @@ class MaxCubeRestartButton(MaxCubeHubEntity, ButtonEntity):
 
 
 class MaxCubeReleaseButton(MaxCubeHubEntity, ButtonEntity):
-    """Hangs up for a while, because the Cube only talks to one client at a time."""
+    """Leaves the Cube alone for a while, because it only talks to one client at a time."""
 
     _attr_translation_key = "release"
 

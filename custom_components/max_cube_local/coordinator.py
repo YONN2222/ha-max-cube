@@ -31,8 +31,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Seconds to wait before each extra poll after a command to auto or boost mode.
 FOLLOW_UP_DELAYS = (30,)
-# How many polls in a row the MAX! app may occupy the Cube before our values count as old.
-BUSY_POLLS = 2
+# How many polls in a row may fail before our values count as old. While the MAX! app is
+# connected the Cube does not refuse us, it just stays silent, like a broken one.
+TOLERATED_FAILURES = 2
 # How long we wait for the Cube to report a setpoint we just sent.
 PENDING_SECONDS = 60
 # A Cube that does not answer is often restarting. Ask less and less often, up to this.
@@ -80,7 +81,7 @@ class MaxCubeCoordinator(DataUpdateCoordinator[Snapshot]):
                 snapshot = await self._restore_list(snapshot)
         except (CubeBusyError, CubeUnreachableError) as err:
             await self._poll_failed(str(err))
-            if isinstance(err, CubeBusyError) and self.data and self._failures <= BUSY_POLLS:
+            if self.data and self._failures <= TOLERATED_FAILURES:
                 return self.data
             raise UpdateFailed(str(err)) from err
         except (ValueError, IndexError) as err:
