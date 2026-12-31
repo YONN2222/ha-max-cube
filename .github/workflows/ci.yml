@@ -13,6 +13,8 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install pytest pytest-asyncio ruff pytest-homeassistant-custom-component
+      # The test plugin needs the version Home Assistant pins, pip alone picks a newer one.
+      - run: pip install habluetooth -c "$(python -c 'import homeassistant; print(homeassistant.__path__[0])')/package_constraints.txt"
       - run: ruff check .
       - run: pytest
 

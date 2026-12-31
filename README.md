@@ -89,6 +89,7 @@ git clone https://github.com/YONN2222/ha-max-cube.git
 cd ha-max-cube
 python3.14 -m venv .venv && source .venv/bin/activate
 pip install pytest pytest-asyncio ruff pytest-homeassistant-custom-component
+pip install habluetooth -c "$(python -c 'import homeassistant; print(homeassistant.__path__[0])')/package_constraints.txt"
 pytest
 ruff check .
 ```
