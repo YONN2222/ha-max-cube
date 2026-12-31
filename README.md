@@ -16,7 +16,7 @@
 
 <br />
 
-> MAX! Cube Local is a small, open-source Home Assistant integration for the eQ-3 MAX! Cube. It talks to the Cube over your local network, no cloud, no account, and the official MAX! app keeps working next to it.
+> MAX! Cube Local is a small, open-source Home Assistant integration for the eQ-3 MAX! Cube. It talks to the Cube over your local network, no cloud, no account, and you decide whether the official MAX! app keeps working next to it.
 
 ## 1. Overview
 
@@ -27,23 +27,23 @@ The MAX! Cube only talks to one client at a time. An integration that keeps its 
 | App mode (default) | connects, reads everything, hangs up | every 5 minutes, can be changed | keeps working |
 | Live mode | one open connection, small questions | every 30 seconds | only after pressing **Free for the MAX! app**, for 10 minutes |
 
-On every new connection the Cube sends everything it knows about all devices, and many users report that a Cube that gets connected to all the time crashes, or forgets its rooms and devices. That is why the app mode waits so long between two polls. In live mode the Cube only sends the live values and the settings of one device per poll.
+On every new connection the Cube sends everything it knows about all devices, and many users report that a Cube that gets connected to all the time crashes, or forgets its rooms and devices. That is why the app mode waits so long between two polls. In live mode the Cube only sends the live values and the settings of one device per poll. Nobody outside eQ-3 knows the exact cause, so neither mode is a guarantee.
 
 The button also works in app mode, it then pauses the polls. When the app is connected during a poll, the last values stay visible. When the Cube stops answering, it is left alone for longer and longer, up to 15 minutes.
 
 ## 2. Features
 
+- **App mode and live mode**: keep the MAX! app usable, or get new values every 30 seconds.
 - **Radiator thermostats, wall thermostats, window contacts and Eco buttons**: every device type the Cube knows.
 - **Real climate entities**: set the temperature, switch between auto, heat and off, use the eco, comfort and boost presets.
 - **Vacation mode**: hold a temperature until a date and time with the `max_cube_local.set_vacation` action. The thermostat then shows the `away` preset and the end as an attribute.
 - **Weekly programs**: the program of every thermostat is an attribute of its climate entity, and the `max_cube_local.set_week_program` action rewrites one or more days.
 - **Temperature settings**: comfort, eco, minimum and maximum temperature are number entities.
 - **Plug adapters**: the radiator plug adapter gets an on/off switch.
-- **Restart button**: reboots the Cube from Home Assistant.
+- **Buttons**: restart the Cube, or leave it free for the MAX! app for 10 minutes.
 - **Notices lost devices**: a sensor counts the paired devices. Devices that are no longer paired become unavailable, and their last settings are kept in `max_cube_state.json.before_loss` in your config folder.
 - **Repairs a lost device list**: when the Cube forgets only the names and rooms, the saved list is written back.
 - **Extra sensors**: valve position, battery, link problems, and diagnostics for the Cube itself (firmware, radio duty cycle).
-- **App mode and live mode**: keep the MAX! app usable, or get new values every 30 seconds.
 - **Set up in the UI**: enter the IP address of your Cube, or let Home Assistant try to find it.
 - **Careful with your Cube**: it never pairs or unpairs a device, and it only writes rooms to repair a lost list.
 - **Local only**: no cloud, no tracking, no data leaves your network.
@@ -68,7 +68,19 @@ Copy `custom_components/max_cube_local` into the `custom_components` folder of y
 3. Pick the Cube it found, or type its IP address.
 4. Your thermostats show up as devices, sorted into the rooms from the MAX! app.
 
-You can change the update interval and turn on the live mode under the integration's **Configure** button. The default is 300 seconds, the minimum is 60.
+Under the integration's **Configure** button you can turn on the live mode, or change the update interval of the app mode. The default is 300 seconds, the minimum is 60.
+
+**Using the MAX! app**
+
+In live mode press **Free for the MAX! app** first. The Cube is then free for 10 minutes, and Home Assistant connects again by itself. During that time it shows the last values and cannot change anything.
+
+**When the Cube forgot its devices**
+
+The sensor **Paired devices** drops and the devices become unavailable. No program can restore the pairing over the network as far as we know, so every device has to be paired again: start pairing in the MAX! app, then hold the boost button of the thermostat for more than 3 seconds. The settings from before are in `max_cube_state.json.before_loss`.
+
+**Updating from 1.0**
+
+The app mode polls every 5 minutes instead of every 15 seconds. Shorter intervals than 60 seconds are raised to 60.
 
 ## 5. Development
 
@@ -89,7 +101,7 @@ ruff check .
 | Component   | Stack                                                                    |
 |-------------|--------------------------------------------------------------------------|
 | Integration | Python, Home Assistant custom integration, `DataUpdateCoordinator`       |
-| Cube client | `asyncio` TCP client, one short connection per update or command         |
+| Cube client | `asyncio` TCP client, one connection per call, or one that stays       |
 | Discovery   | UDP broadcast on port 23272                                              |
 | Tests       | pytest with a fake Cube server, `pytest-homeassistant-custom-component`  |
 
@@ -110,7 +122,7 @@ ha-max-cube/
 │   ├── climate.py           # thermostats, vacation and weekly program actions
 │   ├── number.py            # comfort, eco, minimum and maximum temperature
 │   ├── switch.py            # on/off switch for plug adapters
-│   ├── button.py            # restart button for the Cube
+│   ├── button.py            # restart the Cube, free it for the MAX! app
 │   ├── sensor.py            # valve position, temperature, Cube diagnostics
 │   ├── binary_sensor.py     # battery, link, window, Eco button
 │   └── diagnostics.py       # downloadable diagnostics with private values hidden
@@ -125,6 +137,7 @@ ha-max-cube/
 - The Cube is allowed to send only a limited number of radio commands per hour. If it refuses a command, Home Assistant shows an error instead of pretending it worked.
 - In live mode the Cube only reports its radio duty cycle and free command slots on connecting and after a command. After an hour without news both sensors are unknown.
 - Rooms and pairing stay in the MAX! app.
+- Two files in your config folder belong to the integration: `max_cube_state.json` with the last known settings, and `max_cube_log.jsonl` with connection problems, commands and restarts. Both contain the serial numbers of your devices.
 - A new weekly program or new temperature settings travel over radio, so a thermostat can take a few minutes to show them.
 
 ## About
